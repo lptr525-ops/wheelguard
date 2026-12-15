@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import selectors
 import shutil
 import signal
@@ -54,7 +55,7 @@ def _single_line(parser, option, value):
     # Matrix entries are also printed as one line each in the build log.
     if not value.replace('\t', ' ').isprintable():
         parser.error(f'{option} must be a single line without control characters')
-    return value.strip()
+    return value
 
 
 def _local_path(parser, option, value, *, absolute=True):
@@ -88,26 +89,50 @@ def _case_requirement(parser, label, requirement):
         parser.error(f'--case {label!r}: expected a requirement, not a pip option')
     if requirement.startswith(('=', '<', '>', '!', '~=', ';', '@')):
         parser.error(f'--case {label!r}: missing package name before the operator')
-    # pip runs outside the checkout. Anchor explicit local paths before changing
-    # directory, but leave named requirements, URLs and markers for pip to parse.
-    explicit = requirement.startswith(('./', '../', '~/')) or (
-        os.name == 'nt' and requirement.startswith(('.\\', '..\\', '~\\')))
-    local = explicit or requirement in ('.', '..')
-    if not local and not os.path.isabs(requirement):
-        # A relative path with a directory component is unambiguous unless
-        # it is a URL, direct reference or marked requirement.
-        if ':' in requirement or ';' in requirement or ' @ ' in requirement:
-            return requirement
-        if os.path.dirname(requirement):
-            local = True
-        elif requirement.endswith(('.whl', '.zip', '.tar.gz', '.tar.bz2', '.tar.xz', '.tgz')):
-            try:
-                local = Path(requirement).is_file()
-            except OSError as exc:
-                parser.error(f'--case {label!r}: cannot inspect local archive: {exc.strerror}')
+    # Keep URL semicolons intact, including in PEP 508 direct references.
+    if _case_url(requirement):
+        return requirement
+    path = requirement.partition(';')[0].rstrip()
+    suffix = requirement[len(path):]
+    if os.path.isabs(path):
+        return requirement
+    # pip runs outside the checkout. Anchor paths, not named requirements.
+    local = path in ('.', '..') or bool(os.path.dirname(path))
+    archive = _without_extras(path)
+    if not local and archive.endswith(('.whl', '.zip', '.tar.gz', '.tar.bz2', '.tar.xz', '.tgz')):
+        try:
+            local = Path(archive).is_file()
+        except OSError as exc:
+            parser.error(f'--case {label!r}: cannot inspect local archive: {exc.strerror}')
     if local:
-        return str(_local_path(parser, '--case', requirement))
+        return str(_local_path(parser, '--case', path)) + suffix
     return requirement
+
+
+def _case_url(requirement):
+    if os.path.isabs(requirement):
+        return None
+    match = re.match(r'(?:[\w.-]+\s*(?:\[[^]]*\]\s*)?@\s*)?([a-zA-Z][\w+.-]*:\S+)', requirement)
+    return match.group(1) if match else None
+
+
+def _without_extras(path):
+    return re.sub(r'\[[\w., \t-]*\]$', '', path)
+
+
+def _case_input(requirement):
+    if os.path.isabs(requirement):
+        path = requirement.partition(';')[0].rstrip()
+        return Path(_without_extras(path))
+    url = _case_url(requirement)
+    if url and url.lower().startswith('file:'):
+        from urllib.parse import urlsplit
+        from urllib.request import url2pathname
+
+        parts = urlsplit(url)
+        if not parts.netloc or parts.netloc.lower() == 'localhost':
+            return Path(url2pathname(parts.path))
+    return None
 
 
 def _parse_cases(parser, specs):
@@ -127,7 +152,7 @@ def _parse_cases(parser, specs):
 
 def _interpreter(parser, value):
     name = _single_line(parser, '--python', value or '')
-    if not name:
+    if not name.strip():
         parser.error('--python: expected a non-empty executable name or path')
     if name.startswith('-'):
         parser.error('--python: expected an executable name or path, not an option')
@@ -172,7 +197,7 @@ def parse_args(argv=None):
         parser.error('--timeout must not exceed 2147483 seconds')
     imports = []
     for value in args.imports:
-        name = _single_line(parser, '--import', value)
+        name = _single_line(parser, '--import', value).strip()
         if not all(part.isidentifier() for part in name.split('.')):
             parser.error(f'--import: invalid module name: {name!r} (expected e.g. package.module)')
         imports.append(name)
@@ -189,15 +214,20 @@ def parse_args(argv=None):
         if os.path.basename(args.json) in ('', '.', '..') and args.json:
             parser.error('--json must name a regular file, not a directory path')
         args.json = _local_path(parser, '--json', args.json, absolute=False)
+    for option, report in (('--json', args.json), ('--junit-xml', args.junit_xml)):
+        if report is None or report == '-':
+            continue
         try:
-            if args.json.exists():
-                if not args.json.is_file() or args.json.samefile(args.wheel):
-                    parser.error('--json must name a regular file different from the input wheel')
-                for requirement in args.cases.values():
-                    if os.path.isabs(requirement) and Path(requirement).exists() and args.json.samefile(requirement):
-                        parser.error('--json must be different from local case inputs')
-        except OSError as exc:
-            parser.error(f'--json: cannot inspect {str(args.json)!r}: {exc.strerror}')
+            if not report.exists():
+                continue
+            if not report.is_file() or report.samefile(args.wheel):
+                parser.error(f'{option} must name a regular file different from the input wheel')
+            for requirement in args.cases.values():
+                source = _case_input(requirement)
+                if source is not None and source.exists() and report.samefile(source):
+                    parser.error(f'{option} must be different from local case inputs')
+        except (OSError, ValueError) as exc:
+            parser.error(f'{option}: cannot inspect {str(report)!r}: {exc}')
     return args
 
 
@@ -458,7 +488,8 @@ def make_report(args, results, started_at, seconds, interrupted):
                    interrupted=interrupted, seconds=round(seconds, 3))
     run = dict(started_at=started_at, platform=sys.platform, machine=platform.machine(),
                host_python=platform.python_version(), interpreters=args.python,
-               cases=list(args.cases), timeout=args.timeout, no_index=args.no_index,
+               cases=list(args.cases), case_requirements=dict(args.cases),
+               timeout=args.timeout, no_index=args.no_index,
                find_links=[str(directory.absolute()) for directory in args.find_links])
     return dict(schema_version=1, wheel=str(args.wheel), imports=args.imports, results=results,
                 summary=summary, run=run)
@@ -485,6 +516,9 @@ def junit_report(report):
     names = [xml_text(label) for label in run['cases']]
     if len(set(names)) != len(names):
         names = [f'{index}: {name}' for index, name in enumerate(names, 1)]
+    for label, name in zip(run['cases'], names):
+        ET.SubElement(properties, 'property', name=f'requirement.{name}',
+                      value=xml_text(run['case_requirements'][label]))
     rows = iter(report['results'])
     for index, python in enumerate(run['interpreters'], 1):
         for name in names:
@@ -505,7 +539,15 @@ def terminal(text, stream):
     # Keep each diagnostic line indented; escape controls and unsupported characters.
     text = ''.join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
     encoding = getattr(stream, 'encoding', None) or 'utf-8'
-    print(text.encode(encoding, 'backslashreplace').decode(encoding), file=stream, flush=True)
+    try:
+        print(text.encode(encoding, 'backslashreplace').decode(encoding), file=stream, flush=True)
+    except (OSError, ValueError):
+        # Progress is optional. Don't retry a failed buffered flush at interpreter exit.
+        if stream is sys.__stdout__ or stream is sys.__stderr__:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
 
 
 def write_reports(args, report):
