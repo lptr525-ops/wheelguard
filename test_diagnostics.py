@@ -88,6 +88,18 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertEqual(classify(stage, 'exit 1\n' + line + '\nnotice')[:2], (expected, line))
                 self.assertEqual(classify('import', line)[0], 'unclassified')
 
+    def test_pip_modern_resolver_and_requirement_signatures(self):
+        cases = [
+            ('install', 'ERROR: Cannot install wheelguard and helper because these package versions have conflicting dependencies.', 'resolver-conflict'),
+            ('install', 'ERROR: Could not find a version that satisfies the requirement helper>=2 (from versions: none)', 'no-matching-distribution'),
+            ('install', "ERROR: Package 'wheelguard' requires a different Python: 3.10.9 not in '>=3.11'", 'python-requirement'),
+            ('check', 'wheelguard 1.0 requires helper>=2, which is not installed.', 'missing-requirement'),
+            ('check', 'wheelguard 1.0 has requirement helper>=2, but you have helper 1.0.', 'version-conflict'),
+        ]
+        for stage, line, expected in cases:
+            with self.subTest(stage=stage, line=line):
+                self.assertEqual(classify(stage, line)[:2], (expected, line))
+
     def test_process_precedence(self):
         for stage, first, category in [
             ('import', 'pkg.sub: timed out after 0.5s', 'timeout'),

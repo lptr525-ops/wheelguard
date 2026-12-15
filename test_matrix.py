@@ -123,6 +123,16 @@ class Matrix(unittest.TestCase):
         self.invoke('--only', 'missing', code=2)
         self.assertEqual(len(self.commands()), 2)
 
+    def test_identical_job_definitions_remain_distinct(self):
+        self.data['tests']['second'] = dict(self.test)
+        preview = json.loads(self.invoke('--dry-run').stdout)
+        self.assertEqual(preview['planned'], 2)
+        self.assertEqual([job['name'] for job in preview['tests']], ['one', 'second'])
+        result = self.report()
+        self.assertEqual([test['name'] for test in result['tests']], ['one', 'second'])
+        self.assertEqual(result['summary']['passed'], 2)
+        self.assertEqual(len(self.commands()), 2)
+
     def test_portable_paths(self):
         (self.base / 'local deps').mkdir()
         self.test.update(pythons=['./bin/python', 'python3'], find_links=['local deps', '.'])
