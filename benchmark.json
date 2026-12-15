@@ -1,0 +1,96 @@
+{
+  "platform": "Darwin 26.5.1 arm64",
+  "runs": [
+    {
+      "wheel": "pandas-2.1.1-cp311-cp311-macosx_11_0_arm64.whl",
+      "imports": [
+        "pandas"
+      ],
+      "results": [
+        {
+          "case": "control",
+          "requirement": "numpy==1.26.4",
+          "python_version": "3.11.15",
+          "installed": {
+            "pip": "24.0",
+            "numpy": "1.26.4",
+            "setuptools": "79.0.1",
+            "tzdata": "2026.6",
+            "python-dateutil": "4.0.0",
+            "pandas": "2.1.1",
+            "pytz": "2026.6"
+          },
+          "status": "pass",
+          "stage": "complete",
+          "details": "Imported pandas",
+          "seconds": 11.699
+        },
+        {
+          "case": "candidate",
+          "requirement": "numpy==2.0.0",
+          "python_version": "3.11.15",
+          "installed": {
+            "pip": "24.0",
+            "setuptools": "79.0.1",
+            "tzdata": "2026.6",
+            "python-dateutil": "4.0.0",
+            "pandas": "2.1.1",
+            "numpy": "2.0.0",
+            "pytz": "2026.6"
+          },
+          "status": "fail",
+          "stage": "import",
+          "details": "ValueError: numpy.dtype size changed, may indicate binary incompatibility. Expected 96 from C header, got 88 from PyObject",
+          "seconds": 9.061
+        }
+      ]
+    },
+    {
+      "wheel": "opencv_python-4.10.0.82-cp37-abi3-macosx_11_0_arm64.whl",
+      "imports": [
+        "cv2"
+      ],
+      "results": [
+        {
+          "case": "control",
+          "requirement": "numpy==1.26.4",
+          "python_version": "3.11.15",
+          "installed": {
+            "opencv-python": "4.10.0.82",
+            "pip": "24.0",
+            "numpy": "1.26.4",
+            "setuptools": "79.0.1"
+          },
+          "status": "pass",
+          "stage": "complete",
+          "details": "Imported cv2",
+          "seconds": 12.128
+        },
+        {
+          "case": "candidate",
+          "requirement": "numpy==2.0.0",
+          "python_version": "3.11.15",
+          "installed": {
+            "opencv-python": "4.10.0.82",
+            "pip": "24.0",
+            "setuptools": "79.0.1",
+            "numpy": "2.0.0"
+          },
+          "status": "fail",
+          "stage": "import",
+          "details": "ImportError: numpy.core.multiarray failed to import",
+          "seconds": 9.757
+        }
+      ]
+    }
+  ],
+  "sha256": {
+    "numpy-2.0.0-cp311-cp311-macosx_14_0_arm64.whl": "34f003cb88b1ba38cb9a9a4a3161c1604973d7f9d5552c38bc2f04f829536609",
+    "opencv_python-4.10.0.82-cp37-abi3-macosx_11_0_arm64.whl": "5f78652339957ec24b80a782becfb32f822d2008a865512121fad8c3ce233e9a",
+    "numpy-1.26.4-cp311-cp311-macosx_11_0_arm64.whl": "edd8b5fe47dab091176d21bb6de568acdd906d1887a4584a15a9a96a1dca06ef",
+    "pandas-2.1.1-cp311-cp311-macosx_11_0_arm64.whl": "25e8474a8eb258e391e30c288eecec565bfed3e026f312b0cbd709a63906b6f8",
+    "python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+    "pytz-2026.6-py2.py3-none-any.whl": "7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3",
+    "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
+  }
+}

@@ -1,0 +1,40 @@
+name: WheelGuard
+description: Install a trusted wheel and check imports against dependency versions
+inputs:
+  wheel:
+    description: Path or glob matching exactly one .whl file
+    required: true
+  imports:
+    description: One Python module per line
+    required: true
+  cases:
+    description: One label=requirement per line
+    default: 'baseline='
+  report:
+    description: Output JSON file
+    default: wheelguard.json
+runs:
+  using: composite
+  steps:
+    - name: Run WheelGuard with the current Python
+      shell: bash
+      env:
+        WG_WHEEL: ${{ inputs.wheel }}
+        WG_IMPORTS: ${{ inputs.imports }}
+        WG_CASES: ${{ inputs.cases }}
+        WG_REPORT: ${{ inputs.report }}
+      run: |
+        python -I - <<'PY'
+        import glob, os, subprocess, sys
+        from pathlib import Path
+        wheels = glob.glob(os.environ["WG_WHEEL"])
+        if len(wheels) != 1:
+            sys.exit(f"Expected one wheel, found {len(wheels)}")
+        cli = Path(os.environ["GITHUB_ACTION_PATH"]) / "wheelguard.py"
+        args = [sys.executable, "-I", str(cli), "--json", os.environ["WG_REPORT"]]
+        for key, flag in [("WG_IMPORTS", "--import"), ("WG_CASES", "--case")]:
+            for line in os.environ[key].splitlines():
+                if line.strip():
+                    args.append(f"{flag}={line.strip()}")
+        sys.exit(subprocess.call([*args, "--", wheels[0]]))
+        PY

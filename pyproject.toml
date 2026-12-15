@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wheelguard"
+version = "0.1.0"
+description = "Check wheel imports across dependency versions in fresh Python environments"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/lptr525-ops/wheelguard"
+Issues = "https://github.com/lptr525-ops/wheelguard/issues"
+
+[project.scripts]
+wheelguard = "wheelguard:main"
+
+[tool.setuptools]
+py-modules = ["wheelguard"]
