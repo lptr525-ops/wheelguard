@@ -2,7 +2,7 @@ name: WheelGuard
 description: Install a trusted wheel and check imports against dependency versions
 inputs:
   wheel:
-    description: Path or glob matching exactly one .whl file
+    description: Path or recursive glob matching exactly one .whl file
     required: true
   imports:
     description: One Python module per line
@@ -10,31 +10,176 @@ inputs:
   cases:
     description: One label=requirement per line
     default: 'baseline='
+  pythons:
+    description: One interpreter name or path per line (default current Python)
+    default: ''
+  no-index:
+    description: Ignore package indexes (true or false)
+    default: 'false'
+  find-links:
+    description: One local package directory per line
+    default: ''
+  timeout:
+    description: Positive time limit in seconds per subprocess
+    default: '120'
   report:
     description: Output JSON file
     default: wheelguard.json
+outputs:
+  status:
+    description: pass, fail, or error if no usable result was produced
+    value: ${{ steps.check.outputs.status }}
+  exit-code:
+    description: WheelGuard exit code or action error code
+    value: ${{ steps.check.outputs.exit-code }}
+  report:
+    description: Absolute path to the newly published report, otherwise empty
+    value: ${{ steps.check.outputs.report }}
+  total:
+    description: Number of interpreter and case combinations, or empty on error
+    value: ${{ steps.check.outputs.total }}
+  passed:
+    description: Number of passing combinations, or empty on error
+    value: ${{ steps.check.outputs.passed }}
+  failed:
+    description: Number of failing combinations, or empty on error
+    value: ${{ steps.check.outputs.failed }}
 runs:
   using: composite
   steps:
     - name: Run WheelGuard with the current Python
+      id: check
       shell: bash
       env:
         WG_WHEEL: ${{ inputs.wheel }}
         WG_IMPORTS: ${{ inputs.imports }}
         WG_CASES: ${{ inputs.cases }}
+        WG_PYTHONS: ${{ inputs.pythons }}
+        WG_NO_INDEX: ${{ inputs.no-index }}
+        WG_FIND_LINKS: ${{ inputs.find-links }}
+        WG_TIMEOUT: ${{ inputs.timeout }}
         WG_REPORT: ${{ inputs.report }}
       run: |
         python -I - <<'PY'
-        import glob, os, subprocess, sys
+        import glob
+        import json
+        import os
         from pathlib import Path
-        wheels = glob.glob(os.environ["WG_WHEEL"])
-        if len(wheels) != 1:
-            sys.exit(f"Expected one wheel, found {len(wheels)}")
-        cli = Path(os.environ["GITHUB_ACTION_PATH"]) / "wheelguard.py"
-        args = [sys.executable, "-I", str(cli), "--json", os.environ["WG_REPORT"]]
-        for key, flag in [("WG_IMPORTS", "--import"), ("WG_CASES", "--case")]:
-            for line in os.environ[key].splitlines():
-                if line.strip():
-                    args.append(f"{flag}={line.strip()}")
-        sys.exit(subprocess.call([*args, "--", wheels[0]]))
+        import subprocess
+        import sys
+        import tempfile
+
+        def lines(key):
+            return [s.strip() for s in os.environ[key].splitlines() if s.strip()]
+
+        def path_input(key):
+            value = os.environ[key]
+            if not value.strip() or '\n' in value or '\r' in value:
+                raise ValueError(f'{key} must be a nonempty single line')
+            # Path strips a trailing separator or '/.', turning a directory
+            # request into a file that could be replaced.
+            if os.path.basename(value) in ('', '.', '..'):
+                raise ValueError(f'{key} must name a file')
+            return value
+
+        def invalid_constant(value):
+            raise ValueError(f'Invalid JSON constant: {value}')
+
+        def arguments():
+            pattern = path_input('WG_WHEEL')
+            # Literal filenames may themselves contain glob metacharacters.
+            if Path(pattern).is_file():
+                wheel = Path(pattern)
+            else:
+                matches = set(glob.iglob(pattern, recursive=True))
+                if len(matches) != 1:
+                    raise ValueError(f'Expected one wheel, found {len(matches)}')
+                wheel = Path(matches.pop())
+            if not wheel.is_file() or wheel.suffix != '.whl':
+                raise ValueError('Expected a regular .whl file')
+
+            report = Path(path_input('WG_REPORT')).absolute()
+            if '\n' in str(report) or '\r' in str(report) or report.suffix.lower() == '.whl':
+                raise ValueError('Invalid report path; cannot overwrite a wheel')
+            if report.is_symlink() or (report.exists() and (
+                    not report.is_file() or report.samefile(wheel))):
+                raise ValueError('Report must be a regular file distinct from the wheel')
+
+            for key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'):
+                if os.environ.get(key) and report.resolve() == Path(os.environ[key]).resolve():
+                    raise ValueError(f'Report cannot replace {key}')
+
+            offline = os.environ['WG_NO_INDEX'].strip().lower()
+            if offline not in ('true', 'false'):
+                raise ValueError('no-index must be true or false')
+            cli = Path(os.environ['GITHUB_ACTION_PATH']) / 'wheelguard.py'
+            args = [sys.executable, '-I', str(cli), '--timeout=' + os.environ['WG_TIMEOUT'].strip()]
+            if offline == 'true':
+                args.append('--no-index')
+            cases = lines('WG_CASES')
+            pythons = lines('WG_PYTHONS')
+            links = lines('WG_FIND_LINKS')
+            # Creating report parents must not turn a missing wheelhouse into a valid one.
+            for directory in links:
+                if not Path(directory).is_dir():
+                    raise ValueError(f'not a directory: {directory}')
+            for flag, values in [('--import', lines('WG_IMPORTS')), ('--case', cases),
+                                 ('--python', pythons), ('--find-links', links)]:
+                args.extend(f'{flag}={value}' for value in values)
+            return args, wheel, report, (len(cases) or 1) * (len(pythons) or 1)
+
+        def run(outputs):
+            try:
+                args, wheel, report, expected = arguments()
+                report.parent.mkdir(parents=True, exist_ok=True)
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f'WheelGuard input error: {exc}', file=sys.stderr)
+                return 2
+
+            code = 0
+            try:
+                # Never read a previous job's report as this run's result.
+                with tempfile.TemporaryDirectory(dir=report.parent) as work:
+                    fresh = Path(work) / 'report.json'
+                    code = subprocess.call([*args, f'--json={fresh}', '--', str(wheel)])
+                    if not fresh.is_file() and code:
+                        return code
+                    data = json.loads(fresh.read_text(encoding='utf-8'), parse_constant=invalid_constant)
+                    rows = data.get('results') if isinstance(data, dict) else None
+                    if not isinstance(rows, list) or len(rows) != expected or not all(
+                            isinstance(row, dict) and row.get('status') in ('pass', 'fail')
+                            for row in rows):
+                        raise ValueError(f'Expected {expected} pass/fail results')
+                    failed = sum(row['status'] == 'fail' for row in rows)
+                    fresh.replace(report)
+                    outputs.update(report=str(report), total=len(rows), failed=failed,
+                                   passed=len(rows) - failed,
+                                   status='fail' if failed or code else 'pass')
+                    return code or int(bool(failed))
+            except (ValueError, OSError, RecursionError) as exc:
+                print(f'WheelGuard report error: {exc}', file=sys.stderr)
+                return code or 1
+
+        def append_runner_file(key, text):
+            if not os.environ.get(key):
+                return True
+            try:
+                with open(os.environ[key], 'a', encoding='utf-8') as stream:
+                    stream.write(text)
+                return True
+            except (OSError, UnicodeError) as exc:
+                print(f'Cannot append to {key}: {exc}', file=sys.stderr)
+                return False
+
+        outputs = dict(status='error', report='', total='', passed='', failed='')
+        code = run(outputs)
+        outputs['exit-code'] = code if code >= 0 else 128 - code
+        if not append_runner_file('GITHUB_OUTPUT', ''.join(f'{k}={v}\n' for k, v in outputs.items())):
+            outputs['status'] = 'error'
+            outputs['exit-code'] = outputs['exit-code'] or 1
+        summary = f"### WheelGuard: {outputs['status']} (exit {outputs['exit-code']})\n"
+        if outputs['report']:
+            summary += f"\n{outputs['passed']} passed, {outputs['failed']} failed out of {outputs['total']}.\n"
+        append_runner_file('GITHUB_STEP_SUMMARY', summary)
+        sys.exit(outputs['exit-code'])
         PY
