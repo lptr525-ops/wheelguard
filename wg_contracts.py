@@ -66,7 +66,34 @@ def duration(value, field):
             and value >= 0, f'{field}: expected finite nonnegative seconds')
 
 
-def inventory(row, path):
+def project_key(name):
+    return re.sub(r'[-_.]+', '-', name.lower())
+
+
+def release_key(version):
+    # A numeric hyphen suffix denotes a post-release, not another release part.
+    match = re.fullmatch(
+        r'v?(?:(\d+)!)?(\d+(?:\.\d+)*)'
+        r'(?:[._-]?(alpha|beta|preview|pre|rc|a|b|c)[._-]?(\d*))?'
+        r'(?:-(\d+)|[._-]?(?:post|rev|r)[._-]?(\d*))?'
+        r'(?:[._-]?dev[._-]?(\d*))?(?:\+([a-z0-9]+(?:[._-][a-z0-9]+)*))?',
+        version.lower(), re.ASCII)
+    if not match:
+        return version
+    epoch, release, pre, serial, implicit, post, dev, local = match.groups()
+
+    def number(value):
+        return None if value is None else value.lstrip('0') or '0'
+
+    parts = [number(n) for n in release.split('.')]
+    while len(parts) > 1 and parts[-1] == '0':
+        parts.pop()
+    pre = {'alpha': 'a', 'beta': 'b', 'preview': 'rc', 'pre': 'rc', 'c': 'rc'}.get(pre, pre)
+    build = [number(n) if n.isdigit() else n for n in re.split(r'[._-]', local or '')]
+    return number(epoch or '0'), parts, pre, number(serial), number(implicit or post), number(dev), build
+
+
+def inventory(row, path, wheel):
     packages = row.get('installed')
     version = row.get('python_version')
     require(isinstance(packages, dict) and 'python_version' in row,
@@ -76,14 +103,20 @@ def inventory(row, path):
         return
     require(text(version) and re.fullmatch(VERSION, version), f'{path}.python_version: invalid')
     require(packages, f'{path}.installed: empty inventory')
-    seen = set()
+    seen = {}
     for name, release in packages.items():
         require(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?', name)
                 and text(release) and release.isprintable() and not re.search(r'\s', release),
                 f'{path}.installed: invalid distribution name or version for {name!a}')
-        normalized = re.sub(r'[-_.]+', '-', name.lower())
+        normalized = project_key(name)
         require(normalized not in seen, f'{path}.installed: duplicate distribution {name!a}')
-        seen.add(normalized)
+        seen[normalized] = release
+    if row['status'] == 'pass':
+        fields = re.split(r'[/\\]', wheel)[-1][:-4].split('-')
+        require(len(fields) in (5, 6) and all(fields), 'invalid wheel filename')
+        project = project_key(fields[0])
+        require(project in seen and release_key(seen[project]) == release_key(fields[1]),
+                f'{path}.installed: expected {project}=={fields[1]} from wheel')
 
 
 def plan(run):
@@ -91,9 +124,12 @@ def plan(run):
     interpreters = names(run.get('interpreters'), 'run.interpreters')
     cases = names(run.get('cases'), 'run.cases', label)
     duration(run.get('timeout'), 'run.timeout')
-    require(run['timeout'] > 0 and type(run.get('no_index')) is bool, 'invalid run.timeout or run.no_index')
+    require(0 < run['timeout'] <= 2147483 and type(run.get('no_index')) is bool,
+            'invalid run.timeout or run.no_index')
     links = run.get('find_links')
-    require(isinstance(links, list) and all(map(text, links)), 'invalid run.find_links')
+    require(isinstance(links, list) and all(
+        isinstance(link, str) and link.strip() and '\0' not in link for link in links),
+        'invalid run.find_links')
     require(text(run.get('platform')) and isinstance(run.get('machine'), str)
             and text(run.get('host_python')) and re.fullmatch(VERSION, run['host_python']),
             'invalid run platform, machine or host_python')
@@ -159,13 +195,14 @@ def validate(report, *, imports=(), cases=(), pythons=(), require_plan=False):
             require(python in planned_python and case in planned_cases,
                     f'{path}: unplanned result {identity!a}')
         spec = row.get('requirement')
-        require(spec == '' or text(spec) and not spec.startswith('-'), f'{path}: invalid requirement')
+        require(spec == '' or text(spec) and not spec.startswith(
+            ('-', '=', '<', '>', '!', '~=', ';', '@')), f'{path}: invalid requirement')
         require(requirements.setdefault(case, spec) == spec, f'{path}: inconsistent requirement')
         duration(row.get('seconds'), path + '.seconds')
         status, stage = row.get('status'), row.get('stage')
         require((status == 'pass' and stage == 'complete') or (status == 'fail' and stage in FAILURES),
                 f'{path}: invalid status/stage')
-        inventory(row, path)
+        inventory(row, path, report['wheel'])
         version = row['python_version']
         if version:
             require(versions.setdefault(python, version) == version, f'{path}: python_version changed')

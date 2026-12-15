@@ -98,6 +98,48 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(classify(stage, first + '\n' + MULTI)[:2], (category, first))
         self.assertEqual(classify('install', 'exit 1\ntimed out after 5s')[0], 'unclassified')
 
+    def test_runner_early_exit_literal_separator(self):
+        for output in ('', MULTI):
+            first = r'PIL: process exited before import completed\n' + output
+            self.assertEqual(classify('import', first + '\n' + MULTI, ['PIL'])[:2],
+                             ('early-exit', first))
+        self.assertEqual(classify('import', 'pkg: process exited before import completed late')[0],
+                         'unclassified')
+
+    def test_legacy_mixed_case_import(self):
+        self.assertEqual(classify('import', 'PIL.Image: exit -11')[0], 'negative-exit')
+        self.assertEqual(classify('import', 'pkg.TimeoutError: exit -11')[0], 'unclassified')
+
+    def test_posix_termination_precedes_partial_output(self):
+        signal = 'terminated by SIGSEGV (signal 11)'
+        for stage in ('venv', 'install', 'inventory', 'check', 'import'):
+            first = 'pkg: ' + signal if stage == 'import' else signal
+            with self.subTest(stage=stage):
+                self.assertEqual(classify(stage, first + '\n' + MULTI)[:2], ('negative-exit', first))
+        unknown = 'terminated by unknown signal (signal 42)'
+        self.assertEqual(classify('inventory', unknown)[:2], ('negative-exit', unknown))
+        self.assertEqual(classify('cleanup', signal)[0], 'unclassified')
+
+    def test_exception_only_imports(self):
+        for detail in ('TimeoutError: timed out after 5s', 'RuntimeError: exit -11'):
+            with self.subTest(detail=detail):
+                self.assertEqual(classify('import', detail)[:2], ('unclassified', detail))
+
+    def test_prefix_is_scoped_to_requested_imports_per_run(self):
+        detail = 'other: timed out after 5s'
+        runs = [dict(report(row(details=detail)), imports=[name]) for name in ('pkg', 'other')]
+        groups = summarize(dict(runs=runs))['groups']
+        self.assertEqual([(g['category'], [c['run'] for c in g['cases']]) for g in groups],
+                         [('timeout', [1]), ('unclassified', [0])])
+
+    def test_final_dlopen_exception(self):
+        header = 'ImportError: dlopen(/tmp/ext.so, 0x0002): Library not loaded: libfoo.dylib'
+        error = header + '\n  Referenced from: /tmp/ext.so\n  Reason: tried: /tmp/libfoo.dylib'
+        self.assertEqual(classify('import', 'pkg: exit 1\n' + error)[:2], ('native-loader', header))
+        final = 'RuntimeError: another failure'
+        self.assertEqual(classify('import', error + '\n' + final)[:2], ('unclassified', final))
+        self.assertEqual(classify('import', error + '\n' + MULTI)[0], 'numpy-multiarray')
+
     def test_grouping_and_provenance(self):
         summary = summarize(report(row('check', ''), row(python='python3.10'),
                                    row('inventory', ''), row(python='python3.11')))

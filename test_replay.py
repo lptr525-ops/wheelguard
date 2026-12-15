@@ -193,6 +193,69 @@ class Replay(unittest.TestCase):
         results = self.invoke('--run', ok=False)['results']
         self.assertEqual([r['status'] for r in results], ['error'] * 2)
 
+    def test_incompatible_wheel_tags(self):
+        cp = f'cp{sys.version_info.major}{sys.version_info.minor}'
+        foreign = 'linux_x86_64' if sys.platform == 'win32' else 'win32'
+        for tags in ('cp399-none-any', f'{cp}-cp39-any', f'py3-none-{foreign}'):
+            with self.subTest(tags=tags):
+                self.second = self.second.rename(self.second.with_name(f'numpy-2-{tags}.whl'))
+                self.hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                               for p in self.house.glob('*.whl')}
+                self.data['sha256'] = self.hashes
+                self.reject('incompatible wheel')
+
+    def test_recorded_macos_tags(self):
+        with patch.object(sys, 'platform', 'darwin'), patch.object(platform, 'machine', return_value='arm64'), \
+                patch.object(platform, 'mac_ver', return_value=('26.5.1', (), 'arm64')), \
+                patch.object(sys, 'version_info', (3, 11)), patch.object(sys, 'abiflags', '', create=True):
+            for tags in ('cp311-cp311-macosx_14_0_arm64', 'cp37-abi3-macosx_11_0_arm64',
+                         'py2.py3-none-any', 'py3-none-macosx_11_0_universal2'):
+                self.assertTrue(replay.compatible(Path(f'demo-1-{tags}.whl')), tags)
+            for tags in ('cp312-abi3-macosx_11_0_arm64', 'py3-none-macosx_27_0_arm64',
+                         'cp311-cp311-macosx_14_0_x86_64'):
+                self.assertFalse(replay.compatible(Path(f'demo-1-{tags}.whl')), tags)
+
+    def test_windows_free_threaded_tags(self):
+        with patch.object(sys, 'platform', 'win32'), patch.object(sys, 'version_info', (3, 13)), \
+                patch.object(sys, 'abiflags', '', create=True), \
+                patch.object(replay.sysconfig, 'get_config_var', return_value=1), \
+                patch.object(replay.sysconfig, 'get_platform', return_value='win-amd64'):
+            self.assertTrue(replay.compatible(Path('demo-1-cp313-cp313t-win_amd64.whl')))
+            self.assertFalse(replay.compatible(Path('demo-1-cp313-cp313-win_amd64.whl')))
+            self.assertFalse(replay.compatible(Path('demo-1-cp311-abi3-win_amd64.whl')))
+
+    def test_manylinux_tags(self):
+        with patch.object(sys, 'platform', 'linux'), \
+                patch.object(replay.sysconfig, 'get_platform', return_value='linux-x86_64'), \
+                patch.object(platform, 'libc_ver', return_value=('glibc', '2.28')):
+            for tag in ('manylinux2014_x86_64', 'manylinux_2_28_x86_64'):
+                self.assertTrue(replay.compatible(Path(f'demo-1-py3-none-{tag}.whl')))
+            for tag in ('manylinux_2_29_x86_64', 'manylinux_2_28_aarch64'):
+                self.assertFalse(replay.compatible(Path(f'demo-1-py3-none-{tag}.whl')))
+
+    def test_inventory_order_does_not_change_provider(self):
+        self.wheel('numpy', '1', {'numpy.py': 'version=1', 'shared.py': 'provider="numpy"'})
+        self.wheel('numpy', '2', {'numpy.py': 'version=2', 'shared.py': 'provider="numpy"'})
+        self.wheel('demo_pkg', '1', {'shared.py': 'provider="demo"', 'demo.py':
+            "import shared, numpy\nassert shared.provider == 'demo'\n"
+            "if numpy.version == 2: raise ValueError('changed')"})
+        self.rows[1]['installed'] = dict(reversed(self.rows[1]['installed'].items()))
+        self.invoke('--run')
+
+    def test_shutdown_exit_contradicts_import(self):
+        self.wheel('demo_pkg', '1', {'demo.py':
+            "import atexit, os, numpy\natexit.register(os._exit, int(numpy.version == 1))\n"
+            "if numpy.version == 2: raise ValueError('changed')"})
+        for result in self.invoke('--run', ok=False)['results']:
+            self.assertEqual((result['stage'], result['status']), ('import', 'error'))
+            self.assertEqual(result['details'], 'inconsistent import result')
+
+    def test_shutdown_output(self):
+        self.wheel('demo_pkg', '1', {'demo.py':
+            "import atexit, numpy\natexit.register(print, 'shutdown')\n"
+            "if numpy.version == 2: raise ValueError('changed')"})
+        self.invoke('--run')
+
     def test_import_output(self):
         self.wheel('demo_pkg', '1', {'demo.py':
             "import numpy\nprint('loading', end='')\nif numpy.version == 2: raise ValueError('changed')"})

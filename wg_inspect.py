@@ -26,16 +26,28 @@ def project_key(name):
 
 def version_key(version):
     # Compare common equivalent spellings, not version ordering or requirements.
-    value = version.lower().replace('_', '.').replace('-', '.')
+    # Parse before folding punctuation: -N is a post-release, but +linux-N
+    # contains a local version separator and rc-N is a prerelease number.
     match = re.fullmatch(
-        r'v?(?:(\d+)!)?(\d+(?:\.\d+)*)(\.?[a-z].*?)?(\+.*)?', value, re.ASCII)
+        r'v?(?:(\d+)!)?(\d+(?:\.\d+)*)'
+        r'(?:[-_.]?(alpha|a|beta|b|preview|pre|rc|c)[-_.]?(\d*))?'
+        r'(?:-(\d+)|[-_.]?(?:post|rev|r)[-_.]?(\d*))?'
+        r'(?:[-_.]?dev[-_.]?(\d*))?'
+        r'(?:\+([a-z0-9]+(?:[-_.][a-z0-9]+)*))?', version.lower(), re.ASCII)
     if not match:
-        return value
-    epoch, release, suffix, local = match.groups()
-    parts = [n.lstrip('0') or '0' for n in release.split('.')]
+        return version.lower()
+    epoch, release, pre, pre_num, implicit_post, post, dev, local = match.groups()
+
+    def number(text):
+        return None if text is None else (text.lstrip('0') or '0')
+
+    parts = [number(n) for n in release.split('.')]
     while len(parts) > 1 and parts[-1] == '0':
         parts.pop()
-    return (epoch or '0').lstrip('0'), parts, suffix or '', local or ''
+    aliases = {'alpha': 'a', 'beta': 'b', 'preview': 'rc', 'pre': 'rc', 'c': 'rc'}
+    labels = [number(n) if n.isdigit() else n for n in re.split('[-_.]', local or '')]
+    return (number(epoch or '0'), parts, aliases.get(pre, pre), number(pre_num),
+            number(implicit_post or post), number(dev), labels)
 
 
 def tag_parts(text):
@@ -144,6 +156,8 @@ class Inspection:
                                  requires_dist=headers.get_all('Requires-Dist', []))
             if spec and not re.fullmatch(r'[0-9]+\.[0-9]+', spec):
                 self.issue('metadata_version', path, f'Expected numeric major.minor, got {spec!r}')
+            elif spec and spec.partition('.')[0].lstrip('0') not in ('', '1', '2'):
+                self.issue('metadata_version', path, f'Unsupported core metadata major version: {spec!r}')
             if self.filename:
                 if name and project_key(name) != project_key(self.filename[0]):
                     self.issue('name', path, f'Name {name!r} differs from filename {self.filename[0]!r}')
