@@ -181,6 +181,35 @@ class Matrix(unittest.TestCase):
                           ('missing2', 'base'), ('missing2', 'pin')])
         self.assertEqual(result['summary']['failures_by_stage'], {'venv': 4})
 
+    def test_case_input_destination(self):
+        dep = self.root / 'dependency.whl'
+        dep.write_bytes(b'original')
+        alias = self.root / 'alias.json'
+        alias.hardlink_to(dep)
+        for requirement, target in [(str(dep), dep), ('./dependency.whl', alias), (dep.name, dep)]:
+            self.test.update(cases={'local': requirement})
+            self.invoke('--dry-run', '--json', target, code=2)
+            self.invoke('--json', target, code=2)
+            self.assertEqual(target.read_bytes(), b'original')
+        self.assertFalse(self.calls.exists())
+
+    def test_real_cli_relative_dependency(self):
+        self.script = ROOT / 'wg_matrix.py'
+        self.test.update(pythons=['./missing'], cases={'base': '', 'local': './deps/pkg.whl'})
+        result = self.report(code=1)
+        self.assertEqual(result['summary'], dict(planned=2, passed=0, failed=2, unreported=0,
+                                                 errors=0, failures_by_stage={'venv': 2}))
+        local = result['tests'][0]['results'][1]
+        self.assertEqual(Path(local['requirement']), self.root.resolve() / 'deps/pkg.whl')
+
+    def test_invalid_child_options_before_first_job(self):
+        for bad in [{'timeout': 2147484}, {'cases': {'bad': '==2'}}, {'pythons': ['-bad']}]:
+            with self.subTest(bad=bad):
+                self.data['tests']['two'] = self.test | bad
+                self.invoke('--dry-run', code=2)
+                self.invoke(code=2)
+                self.assertFalse(self.calls.exists())
+
     def test_aggregate(self):
         self.test.update(cases={'install': '', 'import': 'bad', 'base': ''}, pythons=['a', 'b'])
         self.data['tests']['two'] = self.fixture('second')

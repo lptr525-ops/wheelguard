@@ -50,6 +50,56 @@ class Contracts(unittest.TestCase):
                                     capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_wheel_inventory(self):
+        for packages in ({'pip': '25.1'}, {'sample': '0.2'}):
+            doc = report()
+            doc['results'][-1]['installed'] = packages
+            result = gate(json.dumps(doc).encode(), '--require-plan', '--require-case', 'old',
+                          '--require-import', 'sample', '--require-python', '3.12')
+            with self.subTest(packages=packages):
+                self.assertEqual(result.returncode, 2, result.stderr)
+        doc = report(legacy=True)
+        doc['wheel'] = r'C:\dist-dir\foo_bar-2.0+local-1-py3-none-any.whl'
+        for row in doc['results']:
+            row['installed'] = {'FOO.bar': '2.0.0+LOCAL'}
+        self.assertEqual(validate(doc), [])
+
+    def test_wheel_post_release(self):
+        doc = report()
+        for row in doc['results']:
+            row['installed']['sample'] = '1-1'
+        doc['wheel'] = 'sample-1.1-py3-none-any.whl'
+        with self.assertRaisesRegex(ValueError, 'installed'):
+            validate(doc)
+        doc['wheel'] = 'sample-1.post1-py3-none-any.whl'
+        self.assertEqual(validate(doc), [])
+
+    def test_cli_plan_limits(self):
+        doc = report()
+        doc['run']['timeout'] = 2147483
+        self.assertEqual(validate(doc), [])
+        doc['run']['timeout'] += 1
+        with self.assertRaisesRegex(ValueError, 'timeout'):
+            validate(doc)
+
+    def test_nameless_requirement(self):
+        doc = report()
+        for op in ('==', '<', '>', '!=', '~=', ';', '@'):
+            for row in doc['results']:
+                if row['case'] == 'old':
+                    row['requirement'] = op + '2'
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, 'requirement'):
+                validate(doc)
+
+    def test_find_links_preserves_path_spaces(self):
+        doc = report()
+        doc['run']['find_links'] = ['/tmp/wheels ']
+        self.assertEqual(validate(doc), [])
+        for path in ('', ' ', 'a\0b', None):
+            doc['run']['find_links'] = [path]
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'find_links'):
+                validate(doc)
+
     def test_legacy_matrix(self):
         doc = report(legacy=True)
         self.assertEqual(validate(doc), [])

@@ -55,19 +55,38 @@ RULES = {
 }
 
 
-def classify(stage, details):
+def classify(stage, details, imports=None):
     """Return category, evidence line and next step for one failed case."""
     lines = [line.strip() for line in details.splitlines() if line.strip()]
     first = lines[0] if lines else ''
     if stage == 'import':
-        first = re.sub(r'^[\w.]+: ', '', first)
+        prefix, sep, reason = first.partition(': ')
+        # Legacy reports may omit imports. Avoid treating exception names as modules.
+        if isinstance(imports, list):
+            requested = prefix in imports
+        else:
+            requested = (all(part.isidentifier() for part in prefix.split('.'))
+                         and not prefix.endswith(('Error', 'Exception', 'Warning', 'SystemExit', 'KeyboardInterrupt')))
+        if sep and requested:
+            first = reason
     if stage != 'cleanup' and re.fullmatch(r'timed out after \d+(?:\.\d+)?(?:e[+-]?\d+)?s', first):
         return 'timeout', lines[0], 'Check partial output and stage duration before raising the timeout.'
-    if stage == 'import' and first == 'process exited before import completed':
+    # The runner emits a literal backslash-n before partial smoke-test output.
+    if stage == 'import' and first.partition(r'\n')[0] == 'process exited before import completed':
         return 'early-exit', lines[0], 'Check for import-time exits before the smoke test marker.'
-    if stage != 'cleanup' and re.fullmatch(r'exit -[1-9]\d*', first):
+    if stage != 'cleanup' and re.fullmatch(
+            r'exit -[1-9]\d*|terminated by (?:SIG[A-Z0-9]+|unknown signal) \(signal [1-9]\d*\)', first):
         return 'negative-exit', lines[0], 'Check OS process logs and signal information on POSIX.'
-    candidates = lines[-1:] if stage == 'import' else lines
+    candidates = lines
+    if stage == 'import':
+        # Only step back over contiguous dyld continuation lines, never a traceback.
+        end = len(lines)
+        while end and lines[end - 1].startswith(('Referenced from:', 'Reason:')):
+            end -= 1
+        if end and lines[end - 1].startswith(('ImportError: dlopen(', 'OSError: dlopen(')):
+            candidates = lines[end - 1:end]
+        else:
+            candidates = lines[-1:]
     for category, pattern, action in RULES.get(stage, ()):
         for line in reversed(candidates):
             if re.fullmatch(pattern, line):
@@ -109,7 +128,7 @@ def summarize(report):
                 continue
             failed += 1
             stage = row['stage']
-            category, evidence, action = classify(stage, row['details'])
+            category, evidence, action = classify(stage, row['details'], run.get('imports'))
             group = groups.setdefault((stage, category), dict(stage=stage, category=category,
                                                               action=action, cases=[]))
             group['cases'].append(dict(run=i, result=j, wheel=run['wheel'], case=row['case'],

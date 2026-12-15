@@ -31,6 +31,54 @@ def diff(old, new, **flags):
 
 
 class Comparison(unittest.TestCase):
+    def test_unfinished_matrix(self):
+        run = dict(interpreters=['python3', 'python3.12'], cases=['base'])
+        partial = report(row(), run=run, summary=dict(interrupted=True, remaining=1))
+        for old in (report(row()), partial):
+            result = diff(old, partial, fail_on_failure=True)
+            self.assertFalse(result['passed'])
+            self.assertIn('candidate_incomplete', result['blockers'])
+            self.assertEqual(result['counts']['missing'], 1)
+            self.assertEqual(result['results'][-1]['python'], 'python3.12')
+        full = report(row(), row(python='python3.12'), run=run)
+        self.assertIn('baseline_incomplete', diff(partial, full)['blockers'])
+        self.assertTrue(diff(full, full)['passed'])
+
+    def test_interrupted_before_first_result(self):
+        run = dict(interpreters=['python3'], cases=['base', 'extra'])
+        empty = report(run=run, summary=dict(interrupted=True, remaining=2))
+        result = diff(report(row()), empty)
+        self.assertFalse(result['passed'])
+        self.assertIn('candidate_incomplete', result['blockers'])
+        self.assertEqual(result['counts']['missing'], 2)
+        self.assertIn('baseline_incomplete', diff(empty, report(row()))['blockers'])
+
+    def test_planned_pairs_not_just_totals(self):
+        run = dict(interpreters=['python3', 'python3.12'], cases=['base', 'extra'])
+        doc = report(row(), row('extra', 'python3.12'), run=run)
+        self.assertEqual(diff(doc, doc)['counts']['missing'], 2)
+        with self.assertRaises(ValueError):
+            cli.index_report(report(row('unplanned'), run=run))
+
+    def test_summary_alone_blocks(self):
+        for summary in (dict(interrupted=True), dict(remaining=1)):
+            self.assertFalse(diff(report(row()), report(row(), summary=summary))['passed'])
+
+    def test_wheel_absent_from_pass(self):
+        for installed in ({}, {'pip': '23'}):
+            with self.assertRaisesRegex(ValueError, 'demo'):
+                cli.index_report(report(row(installed=installed)))
+
+    def test_platform_and_architecture(self):
+        run = dict(platform='linux', machine='x86_64')
+        old = report(row(), run=run)
+        self.assertTrue(diff(old, old)['passed'])
+        for change in (dict(platform='darwin'), dict(machine='arm64')):
+            new = report(row(), run=run | change)
+            result = diff(old, new, fail_on_failure=True, fail_on_drift=True)
+            self.assertFalse(result['passed'])
+            self.assertIn('platform_changed', result['blockers'])
+
     def test_matrix_order(self):
         rows = [row('one', '/bin/python'), row('two', '/bin/python'),
                 row('one', '/other/python', 'check')]
@@ -86,8 +134,8 @@ class Comparison(unittest.TestCase):
         self.assertTrue(diff(report(row()), new)['passed'])
 
     def test_wheel_identity(self):
-        old = report(row(), wheel='/tmp/Demo_Pkg-1-py3-none-any.whl')
-        new = report(row(), wheel=r'C:\build\demo.pkg-2-py3-none-any.whl')
+        old = report(row(installed={'demo-pkg': '1'}), wheel='/tmp/Demo_Pkg-1-py3-none-any.whl')
+        new = report(row(installed={'Demo_Pkg': '2'}), wheel=r'C:\build\demo.pkg-2-py3-none-any.whl')
         self.assertTrue(diff(old, new)['passed'])
         self.assertEqual(diff(old, report(row()))['blockers'], ['project_changed'])
 
@@ -98,14 +146,14 @@ class Comparison(unittest.TestCase):
         self.assertFalse(diff(old, new, fail_on_drift=True)['passed'])
 
     def test_distribution_aliases(self):
-        old = report(row(installed={'My._Pkg': '1'}))
-        new = report(row(installed={'my-pkg': '1'}))
+        old = report(row(installed={'demo': '1', 'My._Pkg': '1'}))
+        new = report(row(installed={'demo': '1', 'my-pkg': '1'}))
         self.assertTrue(diff(old, new, fail_on_drift=True)['passed'])
         self.assertEqual(diff(old, new)['results'][0]['packages'], [])
 
     def test_distribution_changes(self):
-        old = report(row(installed={'a': '1', 'b': '2'}))
-        new = report(row(installed={'c': '9', 'B': '2.0'}))
+        old = report(row(installed={'demo': '1', 'a': '1', 'b': '2'}))
+        new = report(row(installed={'demo': '1', 'c': '9', 'B': '2.0'}))
         self.assertTrue(diff(old, new)['passed'])
         result = diff(old, new, fail_on_drift=True)
         self.assertFalse(result['passed'])
