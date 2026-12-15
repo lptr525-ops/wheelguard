@@ -1,0 +1,58 @@
+{
+  "imports": [
+    "wg_fixture"
+  ],
+  "results": [
+    {
+      "case": "baseline",
+      "details": "Imported wg_fixture",
+      "import_checks": [
+        {
+          "distribution": "wg_fixture",
+          "installed_file": "wg_fixture.py",
+          "module": "wg_fixture"
+        }
+      ],
+      "installed": {
+        "pip": "<version>",
+        "wg-fixture": "1.0"
+      },
+      "python": "<python>",
+      "python_version": "3.10.0",
+      "requirement": "",
+      "seconds": 0.0,
+      "stage": "complete",
+      "status": "pass"
+    }
+  ],
+  "run": {
+    "case_requirements": {
+      "baseline": ""
+    },
+    "cases": [
+      "baseline"
+    ],
+    "find_links": [],
+    "host_python": "3.10.0",
+    "interpreters": [
+      "<python>"
+    ],
+    "machine": "<machine>",
+    "no_index": true,
+    "platform": "<platform>",
+    "started_at": "2000-01-01T00:00:00+00:00",
+    "timeout": 120
+  },
+  "schema_version": 1,
+  "summary": {
+    "completed": 1,
+    "failed": 0,
+    "failures_by_stage": {},
+    "interrupted": false,
+    "passed": 1,
+    "planned": 1,
+    "remaining": 0,
+    "seconds": 0.0
+  },
+  "wheel": "<work>/wg_fixture-1.0-py3-none-any.whl"
+}

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WheelGuard report v1",
+  "description": "Structural report format, including interrupted runs. Check plan coverage, counts, requirements and import order separately before accepting release evidence.",
+  "type": "object",
+  "required": ["schema_version", "wheel", "imports", "results", "summary", "run"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "wheel": {"type": "string", "pattern": ".+\\.whl$"},
+    "wheel_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "wheelguard_version": {"$ref": "#/$defs/name"},
+    "imports": {"$ref": "#/$defs/names"},
+    "results": {"type": "array", "items": {"$ref": "#/$defs/result"}},
+    "summary": {"$ref": "#/$defs/summary"},
+    "run": {"$ref": "#/$defs/run"}
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "\\S"},
+    "names": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/name"}
+    },
+    "seconds": {"type": "number", "minimum": 0},
+    "count": {"type": "integer", "minimum": 0},
+    "failureStage": {"enum": ["venv", "install", "inventory", "check", "import", "cleanup"]},
+    "run": {
+      "type": "object",
+      "required": ["started_at", "platform", "machine", "host_python", "interpreters", "cases", "case_requirements", "timeout", "no_index", "find_links"],
+      "properties": {
+        "started_at": {"type": "string", "format": "date-time"},
+        "platform": {"$ref": "#/$defs/name"},
+        "machine": {"type": "string"},
+        "host_python": {"$ref": "#/$defs/name"},
+        "interpreters": {"$ref": "#/$defs/names"},
+        "cases": {"$ref": "#/$defs/names"},
+        "case_requirements": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {"type": "string"}
+        },
+        "timeout": {"type": "number", "exclusiveMinimum": 0, "maximum": 2147483},
+        "no_index": {"type": "boolean"},
+        "find_links": {"type": "array", "items": {"$ref": "#/$defs/name"}}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["planned", "completed", "passed", "failed", "remaining", "failures_by_stage", "interrupted", "seconds"],
+      "properties": {
+        "planned": {"type": "integer", "minimum": 1},
+        "completed": {"$ref": "#/$defs/count"},
+        "passed": {"$ref": "#/$defs/count"},
+        "failed": {"$ref": "#/$defs/count"},
+        "remaining": {"$ref": "#/$defs/count"},
+        "failures_by_stage": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/failureStage"},
+          "additionalProperties": {"type": "integer", "minimum": 1}
+        },
+        "interrupted": {"type": "boolean"},
+        "seconds": {"$ref": "#/$defs/seconds"}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "required": ["module"],
+      "properties": {
+        "module": {"$ref": "#/$defs/name"},
+        "distribution": {"$ref": "#/$defs/name"},
+        "installed_file": {"$ref": "#/$defs/name"}
+      },
+      "dependentRequired": {"distribution": ["installed_file"], "installed_file": ["distribution"]}
+    },
+    "result": {
+      "type": "object",
+      "required": ["case", "requirement", "python", "python_version", "installed", "status", "stage", "details", "seconds"],
+      "properties": {
+        "case": {"$ref": "#/$defs/name"},
+        "requirement": {"type": "string"},
+        "python": {"$ref": "#/$defs/name", "description": "Plan interpreter identifier. Together with case, identifies this row within the run."},
+        "python_version": {"type": ["string", "null"], "description": "Observed version, not an interpreter identifier."},
+        "installed": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {"$ref": "#/$defs/name"}
+        },
+        "status": {"enum": ["pass", "fail"]},
+        "stage": {"oneOf": [{"const": "complete"}, {"$ref": "#/$defs/failureStage"}]},
+        "details": {"type": "string"},
+        "seconds": {"$ref": "#/$defs/seconds"},
+        "import_checks": {"type": "array", "items": {"$ref": "#/$defs/receipt"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"stage": {"const": "complete"}}},
+          "then": {"properties": {"status": {"const": "pass"}}},
+          "else": {"properties": {"status": {"const": "fail"}}}
+        },
+        {
+          "if": {"properties": {"stage": {"enum": ["venv", "install", "inventory"]}}},
+          "then": {"properties": {"python_version": {"type": "null"}, "installed": {"maxProperties": 0}}},
+          "else": {"properties": {"python_version": {"$ref": "#/$defs/name"}, "installed": {"minProperties": 1}}}
+        },
+        {
+          "if": {"properties": {"stage": {"enum": ["import", "cleanup", "complete"]}}},
+          "then": {"required": ["import_checks"]},
+          "else": {"not": {"required": ["import_checks"]}}
+        }
+      ]
+    }
+  }
+}

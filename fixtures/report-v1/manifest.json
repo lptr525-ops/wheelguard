@@ -1,0 +1,32 @@
+{
+  "revisions": {
+    "v0.1.0": "c300a7371f537d0543c88cba2ff59047e16fb6ae",
+    "baseline": "1bf4beaf28b47dee351cd1d934f408b07d6f500d"
+  },
+  "regenerate": "python scripts/generate_fixtures.py",
+  "capture": "Both revisions run in a temporary directory with a locally built wheel and pip configuration disabled. Identical sanitized reports share one file.",
+  "placeholders": "Paths, platform, machine, tool versions and pip output use angle brackets. Python versions use 3.10.0, timestamps use midnight UTC on 2000-01-01 and durations use 0.0.",
+  "examples": {
+    "pass.json": {
+      "command": "python -I wheelguard.py wg_fixture-1.0-py3-none-any.whl --no-index --import wg_fixture --json report.json --require-owned",
+      "exit": 0
+    },
+    "mixed.json": {
+      "command": "python -I wheelguard.py wg_fixture-1.0-py3-none-any.whl --no-index --import wg_fixture --json report.json --case base= --case missing=wg-unavailable==9",
+      "exit": 1
+    },
+    "missing-interpreter.json": {
+      "command": "python -I wheelguard.py wg_fixture-1.0-py3-none-any.whl --no-index --import wg_fixture --json report.json --python ./missing-python",
+      "exit": 1
+    },
+    "import-failure.json": {
+      "command": "python -I wheelguard.py wg_fixture-1.0-py3-none-any.whl --no-index --import wg_fixture --json report.json --import wg_broken",
+      "exit": 1
+    },
+    "interrupted.json": {
+      "command": "python -I wheelguard.py wg_fixture-1.0-py3-none-any.whl --no-index --import wg_fixture --json report.json --case first= --case second=",
+      "exit": 130,
+      "signal": "Send SIGINT to WheelGuard on the [2/2] progress line."
+    }
+  }
+}

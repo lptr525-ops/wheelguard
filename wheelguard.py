@@ -2,6 +2,7 @@
 """Install and smoke-test a trusted wheel in disposable Python environments."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -15,6 +16,9 @@ import sys
 import tempfile
 import threading
 import time
+
+
+__version__ = '0.2.0'
 
 
 INVENTORY = """
@@ -170,6 +174,7 @@ def parse_args(argv=None):
         description=__doc__, allow_abbrev=False,
         epilog='Use only trusted packages and interpreters. A venv is not a sandbox.',
     )
+    parser.add_argument('--version', action='version', version=f'wheelguard {__version__}')
     parser.add_argument('wheel', metavar='PATH.whl')
     parser.add_argument('--import', dest='imports', action='append', required=True,
                         metavar='NAME', help='module to import in a fresh process (repeatable)')
@@ -387,6 +392,27 @@ def run(command, cwd, timeout):
     return text
 
 
+def wheel_digest(path, destination=None):
+    digest = hashlib.sha256()
+    with path.open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+            if destination is not None:
+                destination.write(block)
+    return digest.hexdigest()
+
+
+def verified_copy(args, work):
+    # Install the bytes we hashed, even if the build directory changes later.
+    snapshot = Path(work) / args.wheel.name
+    with snapshot.open('xb') as destination:
+        observed = wheel_digest(args.wheel, destination)
+    if observed != args.wheel_sha256:
+        raise StepError(f'wheel changed since run started: expected SHA-256 '
+                        f'{args.wheel_sha256}, got {observed}')
+    return snapshot
+
+
 def test_case(args, python, label, requirement):
     start = time.monotonic()
     row = dict(case=label, requirement=requirement, python=python, python_version=None,
@@ -410,7 +436,7 @@ def test_case(args, python, label, requirement):
                 install.append('--no-index')
             for directory in args.find_links:
                 install.extend(['--find-links', str(directory.absolute())])
-            install.append(str(args.wheel))
+            install.append(str(verified_copy(args, work)))
             if requirement:
                 install.append(requirement)
             isolated(*install)
@@ -491,7 +517,8 @@ def make_report(args, results, started_at, seconds, interrupted):
                cases=list(args.cases), case_requirements=dict(args.cases),
                timeout=args.timeout, no_index=args.no_index,
                find_links=[str(directory.absolute()) for directory in args.find_links])
-    return dict(schema_version=1, wheel=str(args.wheel), imports=args.imports, results=results,
+    return dict(schema_version=1, wheel=str(args.wheel), wheel_sha256=args.wheel_sha256,
+                wheelguard_version=__version__, imports=args.imports, results=results,
                 summary=summary, run=run)
 
 
@@ -579,6 +606,13 @@ def main():
     except (OSError, ValueError, RuntimeError) as exc:
         terminal(f'Invalid report path: {exc}', sys.stderr)
         return 2
+    try:
+        args.wheel_sha256 = wheel_digest(args.wheel)
+    except OSError as exc:
+        terminal(f'Cannot read wheel: {exc}', sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
     stream = sys.stderr if args.json == '-' else sys.stdout
     started_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
     start = time.monotonic()

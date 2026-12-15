@@ -1,0 +1,71 @@
+{
+  "imports": [
+    "wg_fixture"
+  ],
+  "results": [
+    {
+      "case": "base",
+      "details": "Imported wg_fixture",
+      "import_checks": [
+        {
+          "module": "wg_fixture"
+        }
+      ],
+      "installed": {
+        "pip": "<version>",
+        "wg-fixture": "1.0"
+      },
+      "python": "<python>",
+      "python_version": "3.10.0",
+      "requirement": "",
+      "seconds": 0.0,
+      "stage": "complete",
+      "status": "pass"
+    },
+    {
+      "case": "missing",
+      "details": "exit 1\n<pip output: wg-unavailable==9 not found>",
+      "installed": {},
+      "python": "<python>",
+      "python_version": null,
+      "requirement": "wg-unavailable==9",
+      "seconds": 0.0,
+      "stage": "install",
+      "status": "fail"
+    }
+  ],
+  "run": {
+    "case_requirements": {
+      "base": "",
+      "missing": "wg-unavailable==9"
+    },
+    "cases": [
+      "base",
+      "missing"
+    ],
+    "find_links": [],
+    "host_python": "3.10.0",
+    "interpreters": [
+      "<python>"
+    ],
+    "machine": "<machine>",
+    "no_index": true,
+    "platform": "<platform>",
+    "started_at": "2000-01-01T00:00:00+00:00",
+    "timeout": 120
+  },
+  "schema_version": 1,
+  "summary": {
+    "completed": 2,
+    "failed": 1,
+    "failures_by_stage": {
+      "install": 1
+    },
+    "interrupted": false,
+    "passed": 1,
+    "planned": 2,
+    "remaining": 0,
+    "seconds": 0.0
+  },
+  "wheel": "<work>/wg_fixture-1.0-py3-none-any.whl"
+}

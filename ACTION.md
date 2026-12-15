@@ -1,11 +1,11 @@
 # WheelGuard composite action
 
-Run this step after building a trusted wheel and putting Python 3.10+ on `PATH` as `python`. The runner needs Bash. Replace `main` with a reviewed commit SHA for release jobs.
+Run this step after building a trusted wheel and putting Python 3.10+ on `PATH` as `python`. The runner needs Bash. This illustrative workflow pins the pre-0.2 Action, whose reports lack the new identity fields.
 
 ```yaml
 - name: Check wheel imports
   id: smoke
-  uses: lptr525-ops/wheelguard@main
+  uses: lptr525-ops/wheelguard@1bf4beaf28b47dee351cd1d934f408b07d6f500d
   with:
     wheel: 'dist/**/*.whl'
     imports: |
@@ -56,4 +56,4 @@ On error, counts and `report` are empty. A previous file may still exist, so use
 
 ## Offline regression tests
 
-Run `python3 -I test_action.py -v` from the checkout. The tests execute the embedded Bash block with a recording CLI for controlled reports and the real CLI for validation and missing-interpreter failures. They don't install packages or require a GitHub runner.
+Run `python -I -m unittest discover -v` from the checkout. For the Action alone, run `python3 -I test_action.py -v`. The tests execute the embedded Bash block with a recording CLI for controlled reports and the real CLI for validation and missing-interpreter failures. They don't install packages or require a GitHub runner.
