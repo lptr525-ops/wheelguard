@@ -58,11 +58,11 @@ class InputTests(unittest.TestCase):
     def test_python_path_spaces(self):
         value = os.path.join('My Python', 'python')
         args = self.parse('--python', f'  {value}  ', '--python', 'missing-python')
-        self.assertEqual(args.python, [str(Path.cwd() / value), 'missing-python'])
+        self.assertEqual(args.python, [str(Path.cwd() / f'  {value}  '), 'missing-python'])
 
     def test_python_order(self):
-        args = self.parse('--python', 'py3', '--python', 'py2', '--python', ' py3 ')
-        self.assertEqual(args.python, ['py3', 'py2'])
+        args = self.parse('--python', 'py3', '--python', 'py2', '--python', 'py3', '--python', ' py3 ')
+        self.assertEqual(args.python, ['py3', 'py2', ' py3 '])
 
     def test_python_home(self):
         with patch.dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root)):

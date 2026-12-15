@@ -254,7 +254,9 @@ class Reports(unittest.TestCase):
     def test_wheel(self):
         """Protect the input wheel and its hard links from JUnit output."""
         os.link(self.wheel, self.xml)
-        self.invoke('--junit-xml', self.xml, expected=2)
+        with self.assertRaises(SystemExit) as rejected:
+            self.invoke('--junit-xml', self.xml, expected=2)
+        self.assertEqual(rejected.exception.code, 2)
         self.assertEqual(self.wheel.read_bytes(), b'original')
 
     def test_symlink(self):
