@@ -3,6 +3,8 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
+from itertools import product
 import json
 from pathlib import Path, PureWindowsPath
 import re
@@ -63,6 +65,52 @@ def inventory(row, where):
     return normalized
 
 
+@dataclass
+class IndexedReport:
+    wheel: str
+    imports: Counter
+    rows: dict
+    keys: set
+    incomplete: bool
+    platform: tuple
+
+
+def axis(run, name):
+    values = run.get(name)
+    if (not isinstance(values, list) or not values
+            or not all(isinstance(v, str) and v.strip() for v in values)
+            or len(set(values)) != len(values)):
+        raise ValueError(f'run.{name}: expected distinct nonempty strings')
+    return values
+
+
+def matrix(report, rows):
+    run = report.get('run', {})
+    summary = report.get('summary', {})
+    if not isinstance(run, dict) or not isinstance(summary, dict):
+        raise ValueError('expected run and summary objects')
+    platform = tuple(text(run, key, 'run', empty=key == 'machine') if key in run else None
+                     for key in ('platform', 'machine'))
+    keys = set(rows)
+    if 'interpreters' in run or 'cases' in run:
+        keys = set(product(axis(run, 'interpreters'), axis(run, 'cases')))
+        if not keys.issuperset(rows):
+            raise ValueError('results contain a python/case outside the run matrix')
+    if not keys:
+        raise ValueError('empty results require a planned run matrix')
+    interrupted = summary.get('interrupted', False)
+    if not isinstance(interrupted, bool):
+        raise ValueError('summary.interrupted: expected a boolean')
+    for field in ('planned', 'completed', 'remaining'):
+        value = summary.get(field, 0)
+        if type(value) is not int or value < 0:
+            raise ValueError(f'summary.{field}: expected a nonnegative integer')
+    incomplete = (interrupted or summary.get('remaining', 0) > 0 or len(keys) != len(rows)
+                  or summary.get('planned', len(rows)) != len(rows)
+                  or summary.get('completed', len(rows)) != len(rows))
+    return keys, incomplete, platform
+
+
 def index_report(report):
     if not isinstance(report, dict):
         raise ValueError('expected a report object')
@@ -79,8 +127,8 @@ def index_report(report):
             for name in imports):
         raise ValueError('expected nonempty imports array of module names')
     results = report.get('results')
-    if not isinstance(results, list) or not results:
-        raise ValueError('expected nonempty results array')
+    if not isinstance(results, list):
+        raise ValueError('expected results array')
     rows = {}
     for i, row in enumerate(results):
         where = f'results[{i}]'
@@ -95,8 +143,11 @@ def index_report(report):
         if (stage not in STAGES or status not in ('pass', 'fail')
                 or (status == 'pass') != (stage == 'complete')):
             raise ValueError(f'{where}: inconsistent status/stage')
-        rows[key] = dict(row, installed=inventory(row, where))
-    return wheel, Counter(imports), rows
+        installed = inventory(row, where)
+        if status == 'pass' and canonical(fields[0]) not in installed:
+            raise ValueError(f'{where}.installed: missing wheel distribution {fields[0]!r}')
+        rows[key] = dict(row, installed=installed)
+    return IndexedReport(wheel, Counter(imports), rows, *matrix(report, rows))
 
 
 def load(path):
@@ -125,22 +176,26 @@ def snapshot(row):
 
 
 def compare(baseline, candidate, *, fail_on_drift=False, fail_on_failure=False):
-    old_wheel, old_imports, old_rows = baseline
-    new_wheel, new_imports, new_rows = candidate
     old_project, new_project = (canonical(w[:-4].partition('-')[0])
-                                for w in (old_wheel, new_wheel))
-    removed = sorted((old_imports - new_imports).elements())
-    added = sorted((new_imports - old_imports).elements())
+                                for w in (baseline.wheel, candidate.wheel))
+    removed = sorted((baseline.imports - candidate.imports).elements())
+    added = sorted((candidate.imports - baseline.imports).elements())
     blockers = []
+    if baseline.incomplete:
+        blockers.append('baseline_incomplete')
+    if candidate.incomplete:
+        blockers.append('candidate_incomplete')
+    if baseline.platform != candidate.platform:
+        blockers.append('platform_changed')
     if old_project != new_project:
         blockers.append('project_changed')
     if removed:
         blockers.append('imports_removed')
     results = []
     counts = dict.fromkeys(OUTCOMES, 0)
-    for python, case in sorted(old_rows.keys() | new_rows.keys()):
-        before = old_rows.get((python, case))
-        after = new_rows.get((python, case))
+    for python, case in sorted(baseline.keys | candidate.keys):
+        before = baseline.rows.get((python, case))
+        after = candidate.rows.get((python, case))
         status = outcome(before, after)
         counts[status] += 1
         reasons = [status] if status in BLOCKING else []
@@ -163,7 +218,7 @@ def compare(baseline, candidate, *, fail_on_drift=False, fail_on_failure=False):
                             after=snapshot(after), python_changed=python_changed,
                             packages=changes, blockers=reasons))
     return dict(passed=not blockers and not any(r['blockers'] for r in results),
-                baseline=old_wheel, candidate=new_wheel, blockers=blockers,
+                baseline=baseline.wheel, candidate=candidate.wheel, blockers=blockers,
                 imports=dict(added=added, removed=removed), counts=counts, results=results)
 
 

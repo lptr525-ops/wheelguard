@@ -56,6 +56,26 @@ def strings(values, where, *, empty=False):
     return values
 
 
+def case_requirement(value):
+    # Match wheelguard._case_requirement in the child's inherited working directory.
+    # Keep URLs, direct references and markers intact even if they contain slashes.
+    if os.path.isabs(value):
+        return value
+    explicit = value in ('.', '..') or value.startswith(('./', '../', '~/'))
+    if os.name == 'nt':
+        explicit |= value.startswith(('.\\', '..\\', '~\\'))
+    if not explicit:
+        if ':' in value or ';' in value or ' @ ' in value:
+            return value
+        archives = ('.whl', '.zip', '.tar.gz', '.tar.bz2', '.tar.xz', '.tgz')
+        if not os.path.dirname(value) and not (value.endswith(archives) and Path(value).is_file()):
+            return value
+    try:
+        return str(Path(value).expanduser().absolute())
+    except RuntimeError as exc:
+        raise ValueError(f'cannot expand case path: {value!r}') from exc
+
+
 def options(obj, base, where):
     fields(obj, OPTIONS, where)
     result = dict(obj)
@@ -65,6 +85,9 @@ def options(obj, base, where):
                 raise ValueError(f'{where}: invalid import {module!r}')
     if 'pythons' in obj:
         names = strings(obj['pythons'], f'{where}.pythons')
+        for name in names:
+            if name.startswith('-') or os.path.basename(name) in ('', '.', '..'):
+                raise ValueError(f'{where}: invalid interpreter {name!r}')
         # Keep bare executable names for PATH lookup and preserve venv symlinks.
         result['pythons'] = [str(base / name) if os.path.dirname(name) else name
                              for name in names]
@@ -74,11 +97,13 @@ def options(obj, base, where):
         cases = obj['cases']
         if not isinstance(cases, dict) or not cases:
             raise ValueError(f'{where}.cases: expected a nonempty object')
+        result['cases'] = {}
         for label, requirement in cases.items():
             text(label, f'{where}.cases')
             text(requirement, f'{where}.cases.{label}', empty=True)
-            if '=' in label or requirement.startswith('-'):
+            if '=' in label or requirement.startswith(('-', '=', '<', '>', '!', '~=', ';', '@')):
                 raise ValueError(f'{where}: invalid case {label!r}')
+            result['cases'][label] = case_requirement(requirement)
     if 'no_index' in obj and type(obj['no_index']) is not bool:
         raise ValueError(f'{where}.no_index: expected a boolean')
     if 'find_links' in obj:
@@ -93,6 +118,8 @@ def options(obj, base, where):
         limit = obj['timeout']
         if type(limit) not in (float, int) or not math.isfinite(limit) or limit <= 0:
             raise ValueError(f'{where}.timeout: expected a positive finite number')
+        if limit > 2147483:
+            raise ValueError(f'{where}.timeout: must not exceed 2147483 seconds')
     return result
 
 
@@ -217,6 +244,7 @@ def check_destination(path, plan, jobs):
         raise ValueError(f'invalid report destination: {path}')
     inputs = [plan, CLI, Path(__file__), *(Path(job['wheel']) for job in jobs)]
     for job in jobs:
+        inputs.extend(Path(req) for req in job['cases'].values() if os.path.isabs(req))
         for python in job['pythons']:
             executable = shutil.which(python)
             if executable:

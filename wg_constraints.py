@@ -2,6 +2,7 @@
 """Export and compare installed distributions in WheelGuard JSON reports offline."""
 
 import argparse
+from contextlib import suppress
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -179,7 +180,15 @@ def main(argv=None):
                 data = diff(left, inventory(select(rows, args.other_case, interpreter)))
         text = json.dumps(data, indent=2, sort_keys=True) + '\n' if args.json else render(args.command, data)
         if args.output is None:
-            sys.stdout.write(text)
+            try:
+                sys.stdout.write(text)
+                sys.stdout.flush()
+            except OSError:
+                # Avoid another failed flush at shutdown overriding argparse's exit code.
+                if sys.stdout is sys.__stdout__:
+                    with suppress(OSError):
+                        sys.stdout.close()
+                raise
         else:
             save(args.output, text, inputs)
     except (ValueError, OSError, RecursionError) as exc:

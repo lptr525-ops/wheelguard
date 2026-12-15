@@ -12,6 +12,7 @@ import platform
 import re
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import zipfile
 
@@ -104,6 +105,65 @@ def bundled():
             if path.name.startswith(('pip-', 'setuptools-'))}
 
 
+def platform_matches(tag):
+    if tag == 'any':
+        return True
+    if sys.platform == 'darwin':
+        match = re.fullmatch(r'macosx_([0-9]+)_([0-9]+)_(.+)', tag)
+        if not match:
+            return False
+        minimum = int(match[1]), int(match[2])
+        running = tuple(map(int, platform.mac_ver()[0].split('.')[:2]))
+        arch = platform.machine()
+        return minimum <= running and (match[3] == arch or
+                                       (match[3] == 'universal2' and arch in ('arm64', 'x86_64')))
+    native = sysconfig.get_platform().replace('-', '_').replace('.', '_')
+    if tag == native:
+        return True
+    if not native.startswith('linux_'):
+        return False
+    arch = native.removeprefix('linux_')
+    legacy = {'manylinux1': 5, 'manylinux2010': 12, 'manylinux2014': 17}
+    policy = tag.removesuffix('_' + arch)
+    if policy == tag:
+        return False
+    if policy in legacy and (arch in ('i686', 'x86_64') or policy == 'manylinux2014'):
+        policy = f'manylinux_2_{legacy[policy]}'
+    match = re.fullmatch(r'manylinux_([0-9]+)_([0-9]+)', policy)
+    if not match:
+        return False
+    libc, version = platform.libc_ver()
+    return (libc == 'glibc' and tuple(map(int, version.split('.')[:2])) >=
+            (int(match[1]), int(match[2])))
+
+
+def compatible(path):
+    # Compressed wheel tags describe a product of interpreter, ABI and platform sets.
+    python, abi, platforms = path.stem.split('-')[-3:]
+    if not any(platform_matches(tag) for tag in platforms.split('.')):
+        return False
+    major, minor = sys.version_info[:2]
+    current = f'cp{major}{minor}'
+    flags = getattr(sys, 'abiflags', '')
+    # Windows does not expose sys.abiflags on all CPython releases.
+    if sys.platform == 'win32' and sysconfig.get_config_var('Py_GIL_DISABLED'):
+        if 't' not in flags:
+            flags = 't' + flags
+    native = {current + flags, current + flags.replace('d', '')}
+    interpreters = set(python.split('.'))
+    abis = set(abi.split('.'))
+    if current in interpreters and native & abis:
+        return True
+    if 'none' in abis:
+        pure = {current, f'py{major}'} | {f'py{major}{n}' for n in range(minor + 1)}
+        if pure & interpreters:
+            return True
+    # A stable ABI wheel can target an older CPython of the same major version.
+    stable = 'abi3t' if 't' in flags else 'abi3'
+    first = 15 if stable == 'abi3t' else 2
+    return stable in abis and any(f'cp{major}{n}' in interpreters for n in range(first, minor + 1))
+
+
 def plan(data, catalog, seeds):
     require(data['platform'] == host(), f"expected platform {data['platform']}, found {host()}")
     require(sys.implementation.name == 'cpython', 'expected CPython')
@@ -139,9 +199,10 @@ def plan(data, catalog, seeds):
                         f'{target}: only NumPy should differ between cases')
             common, pin = others, versions['numpy']
             selected = []
-            for key in versions.items():
+            for key in sorted(versions.items()):
                 source = seeds if key[0] in ('pip', 'setuptools') else catalog
                 require(key in source, f'missing exact wheel: {key[0]}=={key[1]}')
+                require(compatible(source[key]), f'incompatible wheel: {source[key].name}')
                 selected.append(source[key])
                 if source is catalog:
                     used.add(source[key].name)
@@ -170,12 +231,13 @@ runpy.run_module('pip', run_name='__main__')
 '''
 IMPORT = r'''
 import importlib
+marker = sys.argv.pop(1)
 try:
     importlib.import_module(sys.argv[1])
 except Exception as exc:
-    print('\nWG_RESULT:' + json.dumps(['fail', type(exc).__name__ + ': ' + str(exc)]), flush=True)
+    print('\n' + marker + json.dumps(['fail', type(exc).__name__ + ': ' + str(exc)]), flush=True)
     sys.exit(1)
-print('\nWG_RESULT:' + json.dumps(['pass', '']), flush=True)
+print('\n' + marker + json.dumps(['pass', '']), flush=True)
 '''
 
 
@@ -183,6 +245,9 @@ def probe(work, roots, timeout, code, *args):
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(('PIP_', 'PYTHON')) and k != 'VIRTUAL_ENV'}
     env['PIP_CONFIG_FILE'] = os.devnull
+    if code == IMPORT:
+        marker = 'WG_RESULT:' + os.urandom(16).hex() + ':'
+        args = (marker, *args)
     command = [sys.executable, '-I', '-S', '-B', '-c', BOOT + code, json.dumps(roots), *args]
     try:
         result = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL,
@@ -191,9 +256,12 @@ def probe(work, roots, timeout, code, *args):
         raise ValueError(f'timed out after {timeout:g}s') from None
     output = result.stdout.strip()
     if code == IMPORT and result.returncode in (0, 1) and output:
-        line = output.splitlines()[-1]
-        require(line.startswith('WG_RESULT:'), 'import exited without a result')
-        status, detail = json.loads(line.removeprefix('WG_RESULT:'))
+        records = [line.removeprefix(marker) for line in output.splitlines() if line.startswith(marker)]
+        require(len(records) == 1, 'expected one import result')
+        record = json.loads(records[0])
+        require(isinstance(record, list) and len(record) == 2 and isinstance(record[1], str),
+                'invalid import result')
+        status, detail = record
         require(status == ('fail' if result.returncode else 'pass'), 'inconsistent import result')
         return status, detail
     require(result.returncode == 0 and code != IMPORT,

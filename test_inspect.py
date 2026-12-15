@@ -39,17 +39,20 @@ class InspectTests(unittest.TestCase):
             WHEEL: b'Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n',
         }
 
-    def build(self, edit=None, extra=(), record=None):
-        rows = [[k, digest(v), str(len(v))] for k, v in self.files.items()]
-        rows.append([RECORD, '', ''])
+    def build(self, edit=None, extra=(), record=None, version='1.0'):
+        root = f'demo_pkg-{version}.dist-info'
+        record_path = root + '/RECORD'
+        files = {k.replace(ROOT, root): v for k, v in self.files.items()}
+        rows = [[k, digest(v), str(len(v))] for k, v in files.items()]
+        rows.append([record_path, '', ''])
         if edit:
             edit(rows)
         buf = io.StringIO(newline='')
         csv.writer(buf).writerows(rows)
         with zipfile.ZipFile(self.path, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for path, data in [*self.files.items(), *extra]:
+            for path, data in [*files.items(), *extra]:
                 archive.writestr(path, data)
-            archive.writestr(RECORD, record if record is not None else buf.getvalue())
+            archive.writestr(record_path, record if record is not None else buf.getvalue())
 
     def invoke(self, status, *args):
         p = subprocess.run([sys.executable, '-I', str(CLI), *args], cwd=self.root,
@@ -123,6 +126,27 @@ class InspectTests(unittest.TestCase):
         self.files[META] = self.files[META].replace(b'1.0.0', b'1.0+local')
         self.build()
         self.check('version')
+
+    def test_post_release_identity(self):
+        original = self.files[META]
+        for declared, filename, codes in [
+                ('1.0-1', '1.0.1', ('version',)),
+                ('1.0-1', '1.0.post1', ()),
+                ('1.0rc1-2.dev3+linux-1', '1.0rc1.post2.dev3+linux.1', ()),
+                ('1.0+linux-1', '1.0+linux.1', ())]:
+            with self.subTest(declared=declared, filename=filename):
+                self.files[META] = original.replace(b'1.0.0', declared.encode())
+                self.path = self.root / f'demo_pkg-{filename}-py3-none-any.whl'
+                self.build(version=filename)
+                self.check(*codes)
+
+    def test_core_metadata_major(self):
+        original = self.files[META]
+        for spec, codes in [(b'2.99', ()), (b'3.0', ('metadata_version',))]:
+            with self.subTest(spec=spec):
+                self.files[META] = original.replace(b'2.4', spec)
+                self.build()
+                self.check(*codes)
 
     def test_wheel_version(self):
         self.files[WHEEL] = self.files[WHEEL].replace(b'1.0', b'2.0')
