@@ -30,7 +30,7 @@ class DocumentedCLI(unittest.TestCase):
         self.assertCountEqual(documented, inventory)
         version = subprocess.check_output(
             [sys.executable, '-I', str(CLI), '--version'], text=True).strip()
-        self.assertEqual(version, 'wheelguard 0.3.0')
+        self.assertEqual(version, 'wheelguard 0.4.0')
         self.assertIn(f'`{version}`', section)
 
     def test_quickstart(self):
@@ -47,7 +47,7 @@ class DocumentedCLI(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             report = json.loads((root / 'report.json').read_text(encoding='utf-8'))
             self.assertEqual(report['wheel_sha256'], hashlib.sha256(wheel.read_bytes()).hexdigest())
-            self.assertEqual(report['wheelguard_version'], '0.3.0')
+            self.assertEqual(report['wheelguard_version'], '0.4.0')
             row, = report['results']
             self.assertEqual((row['case'], row['status']), ('baseline', 'pass'))
             self.assertEqual(row['import_checks'][0]['distribution'], 'example')

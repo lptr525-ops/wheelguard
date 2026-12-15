@@ -1,4 +1,5 @@
-"""Exercise the action's Bash block without installing anything or using a network."""
+"""Exercise the action's Bash block with fake reports and real offline installations."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,8 +19,7 @@ BINDINGS = dict(re.findall(r'^(?: +)(WG_\w+): \$\{\{ inputs\.([\w-]+) }}$', META
 DEFAULTS = dict(re.findall(r'^  ([\w-]+):\n    description: .*\n    default: (.*)$', METADATA, re.M))
 OUTPUTS = set(re.findall(r'value: \$\{\{ steps\.check\.outputs\.([\w-]+) }}', METADATA))
 
-# Record argv at the CLI boundary, including its isolated mode. Real CLI tests
-# below stop at argument validation or interpreter lookup, before creating venvs.
+# Record argv at the CLI boundary, including its isolated mode.
 FAKE = '''
 import json, os, sys
 from pathlib import Path
@@ -51,7 +51,19 @@ class ActionTests(unittest.TestCase):
         self.summary = self.root / 'summary'
         self.record = self.root / 'args.json'
 
-    def invoke(self, expected=0, *, real=False, payload='{"results":[{"status":"pass"}]}',
+    def fixture(self, cases=('baseline',), pythons=None, *, failed=(), interrupted=False, completed=None):
+        # macOS framework builds can report the target rather than the symlink.
+        interpreters = pythons or [subprocess.check_output(
+            [str(self.action / 'python'), '-I', '-c', 'import sys; print(sys.executable)'],
+            text=True, timeout=10).strip()]
+        pairs = [(python, case) for python in interpreters for case in cases]
+        rows = [dict(python=python, case=case, status='fail' if i in failed else 'pass')
+                for i, (python, case) in enumerate(pairs[:completed])]
+        summary = dict(interrupted=interrupted, planned=len(pairs), completed=len(rows),
+                       remaining=len(pairs) - len(rows), passed=len(rows) - len(failed), failed=len(failed))
+        return dict(run=dict(interpreters=interpreters, cases=list(cases)), results=rows, summary=summary)
+
+    def invoke(self, expected=0, *, real=False, payload=...,
                code=0, env=None, **inputs):
         values = {k: v.strip("'") for k, v in DEFAULTS.items()}
         values.update(wheel='*.whl', imports='sample')
@@ -61,14 +73,16 @@ class ActionTests(unittest.TestCase):
                         GITHUB_ACTION_PATH=str(ROOT if real else self.action),
                         GITHUB_OUTPUT=str(self.output), GITHUB_STEP_SUMMARY=str(self.summary),
                         CODE=str(code))
-        if payload is not None:
+        if payload is ... and not real:
+            payload = json.dumps(self.fixture())
+        if payload is not None and not real:
             settings['PAYLOAD'] = payload
         settings.update(env or {})
         self.output.write_text('earlier=value\n')
         self.summary.write_text('Earlier summary\n')
         self.record.unlink(missing_ok=True)
         result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', SCRIPT],
-                                cwd=self.root, env=settings, text=True, capture_output=True, timeout=15)
+                                cwd=self.root, env=settings, text=True, capture_output=True, timeout=120 if real else 15)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         self.log = result.stdout + result.stderr
         if settings['GITHUB_OUTPUT'] == str(self.output):
@@ -87,6 +101,7 @@ class ActionTests(unittest.TestCase):
         self.assertIn('--case=baseline=', self.args)
         self.assertIn('--timeout=120', self.args)
         self.assertNotIn('--no-index', self.args)
+        self.assertNotIn('--require-owned', self.args)
         self.assertIn('CLI log', self.log)
         self.assertEqual(self.outputs, {'status': 'pass', 'report': str(self.report),
                                         'total': '1', 'passed': '1', 'failed': '0', 'exit-code': '0'})
@@ -96,10 +111,30 @@ class ActionTests(unittest.TestCase):
         self.assertIn('--no-index', self.args)
 
     def test_boolean_typo_stops_before_cli(self):
-        for value in ('yes', '1', '', 'flase'):
-            self.invoke(2, **{'no-index': value})
-            self.assertFalse(self.record.exists())
-            self.assertIn('no-index must be', self.log)
+        for key in ('no-index', 'require-owned'):
+            for value in ('yes', '1', '', 'flase'):
+                self.invoke(2, **{key: value})
+                self.assertFalse(self.record.exists())
+                self.assertIn(f'{key} must be', self.log)
+
+    def test_real_cli_dependency_ownership(self):
+        # Load the checkout's wheel builder even under python -I.
+        spec = importlib.util.spec_from_file_location('test_wheelguard', ROOT / 'test_wheelguard.py')
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        wheel = builder.make_wheel(self.root, 'wg_consumer', '1', 'import wghelper', 'wghelper')
+        builder.make_wheel(self.root, 'wghelper', '1', 'value = 12')
+        inputs = {'wheel': wheel.name, 'imports': 'wg_consumer\nwghelper',
+                  'no-index': 'true', 'find-links': '.', 'pythons': sys.executable}
+        self.invoke(real=True, **inputs)
+        self.assertEqual(self.outputs['status'], 'pass')
+        row, = json.loads(self.report.read_text())['results']
+        self.assertEqual([r['module'] for r in row['import_checks']], ['wg_consumer', 'wghelper'])
+        self.invoke(1, real=True, **inputs, **{'require-owned': ' TRUE '})
+        self.assertEqual(self.outputs['status'], 'fail')
+        row, = json.loads(Path(self.outputs['report']).read_text())['results']
+        self.assertEqual(row['stage'], 'import')
+        self.assertIn('wghelper is not provided by wg_consumer', row['details'])
 
     def test_local_wheelhouses(self):
         (self.root / 'first dir').mkdir()
@@ -121,7 +156,7 @@ class ActionTests(unittest.TestCase):
 
     def test_interpreter_list(self):
         self.invoke(pythons='py one\n\n /path/to/py2 ',
-                    payload='{"results":[{"status":"pass"},{"status":"pass"}]}')
+                    payload=json.dumps(self.fixture(pythons=["py one", "/path/to/py2"])))
         self.assertEqual([s for s in self.args if s.startswith('--python=')],
                          ['--python=py one', '--python=/path/to/py2'])
 
@@ -130,14 +165,58 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.outputs['status'], 'fail')
         self.assertEqual(self.outputs['total'], '1')
         self.assertEqual(json.loads(self.report.read_text())['summary']['failed'], 1)
-        self.invoke(pythons=f'./missing-wg\n{self.root / "missing-wg"}')
+        self.invoke(pythons=f'./missing-wg\n{self.root / "missing-wg"}',
+                    payload=json.dumps(self.fixture(pythons=[str(self.root / "missing-wg")])))
         self.assertEqual(self.outputs['status'], 'pass')
         self.assertEqual(self.outputs['total'], '1')
 
+    def test_matrix_identity_even_when_counts_match(self):
+        inputs = dict(cases='a =\nb=lib==1', pythons='py1\npy2')
+        data = self.fixture(('a', 'b'), ['py1', 'py2'])
+        data['results'].reverse()
+        self.invoke(payload=json.dumps(data), **inputs)
+        old = self.report.read_bytes()
+        for interrupted in (False, True):
+            for change in ('duplicate', 'python', 'case', 'unknown', 'malformed', 'plan'):
+                with self.subTest(interrupted=interrupted, change=change):
+                    data = self.fixture(('a', 'b'), ['py1', 'py2'], interrupted=interrupted,
+                                        completed=3 if interrupted else 4)
+                    rows = data['results']
+                    if change == 'duplicate':
+                        rows[-1] = rows[0]
+                    elif change in ('python', 'case'):
+                        del rows[0][change]
+                    elif change == 'unknown':
+                        rows[0]['python'] = 'py3'
+                    elif change == 'malformed':
+                        rows[0]['case'] = []
+                    else:
+                        data['run']['cases'] = ['a', 'c']
+                    code = 130 if interrupted else 0
+                    self.invoke(code or 1, code=code, payload=json.dumps(data), **inputs)
+                    self.assertEqual(self.outputs, dict(status='error', report='', total='', passed='',
+                                                        failed='', **{'exit-code': str(code or 1)}))
+                    self.assertEqual(self.report.read_bytes(), old)
+
+    def test_missing_or_noninteger_counts(self):
+        for key in ('planned', 'completed', 'remaining', 'passed', 'failed'):
+            data = self.fixture()
+            value = data['summary'].pop(key)
+            self.invoke(1, payload=json.dumps(data))
+            data['summary'][key] = bool(value)
+            self.invoke(1, payload=json.dumps(data))
+            self.assertFalse(self.report.exists())
+
+    def test_interruption_at_plan_boundaries(self):
+        for completed in (0, 1):
+            data = self.fixture(interrupted=True, completed=completed)
+            self.invoke(130, code=130, payload=json.dumps(data))
+            self.assertEqual(self.outputs['total'], str(completed))
+            self.assertEqual(self.outputs['status'], 'fail')
+            self.assertEqual(self.outputs['report'], str(self.report))
+
     def test_interrupted_report_counts_only_completed_rows(self):
-        payload = json.dumps({'results': [{'status': 'pass'}],
-                              'summary': dict(interrupted=True, planned=2, completed=1,
-                                              remaining=1, passed=1, failed=0)})
+        payload = json.dumps(self.fixture(('a', 'b'), interrupted=True, completed=1))
         self.invoke(130, code=130, cases='a=\nb=', payload=payload)
         self.assertEqual(self.outputs, {'status': 'fail', 'report': str(self.report),
                                         'total': '1', 'passed': '1', 'failed': '0', 'exit-code': '130'})
@@ -146,10 +225,12 @@ class ActionTests(unittest.TestCase):
 
     def test_inconsistent_interruption_cannot_replace_report(self):
         self.report.write_text('old')
-        summary = dict(interrupted=True, planned=2, completed=1, remaining=1, passed=1, failed=0)
         for code, changes in [(130, {'remaining': 0}), (130, {'interrupted': False}),
                               (130, {'passed': 0}), (0, {}), (0, {'planned': 1, 'remaining': 0})]:
-            payload = json.dumps({'results': [{'status': 'pass'}], 'summary': summary | changes})
+            cases = ('a',) if 'planned' in changes else ('a', 'b')
+            data = self.fixture(cases, interrupted=True, completed=1)
+            data['summary'].update(changes)
+            payload = json.dumps(data)
             self.invoke(code or 1, code=code, cases='a=' if 'planned' in changes else 'a=\nb=',
                         payload=payload)
             self.assertEqual(self.outputs['status'], 'error')
@@ -158,7 +239,9 @@ class ActionTests(unittest.TestCase):
     def test_complete_rows_cannot_hide_inconsistent_summary(self):
         self.report.write_text('old')
         for stats in [{'interrupted': 1}, {'interrupted': False, 'remaining': 1}, {'failed': 1}]:
-            payload = json.dumps({'results': [{'status': 'pass'}], 'summary': stats})
+            data = self.fixture()
+            data['summary'].update(stats)
+            payload = json.dumps(data)
             self.invoke(1, payload=payload)
             self.assertEqual(self.outputs['status'], 'error')
             self.assertEqual(self.outputs['report'], '')
@@ -231,34 +314,41 @@ class ActionTests(unittest.TestCase):
     def test_report_validation(self):
         (self.root / 'alias').hardlink_to(self.wheel)
         (self.root / 'link').symlink_to(self.root / 'absent')
-        for name in ('', ' ', '.', 'alias', 'link', 'sample.whl', 'other.WHL', 'x\nfoo=bar', 'a\rb'):
+        for name in ('', ' ', '.', '-', 'alias', 'link', 'sample.whl', 'other.WHL', 'x\nfoo=bar', 'a\rb'):
             self.invoke(2, report=name)
             self.assertFalse(self.record.exists())
             self.assertEqual(self.outputs['report'], '')
             self.assertEqual(self.wheel.read_bytes(), b'trusted fixture')
 
     def test_mixed_counts_and_report_fidelity(self):
-        payload = json.dumps({'results': [{'status': 'pass'}, {'status': 'fail', 'details': 'private'},
-                                          {'status': 'pass'}]}, indent=3)
+        data = self.fixture(('a', 'b', 'c'), failed=(1,))
+        data['results'][1]['details'] = 'private'
+        payload = json.dumps(data, indent=3)
         self.invoke(1, code=1, cases='a=\nb=\nc=', payload=payload)
         self.assertEqual(self.report.read_text(), payload)
         self.assertEqual(self.outputs, {'status': 'fail', 'report': str(self.report),
                                         'total': '3', 'passed': '2', 'failed': '1', 'exit-code': '1'})
 
     def test_summary_appends_only_aggregates(self):
-        self.invoke(1, code=1, payload='{"results":[{"status":"fail","details":"private"}]}')
+        data = self.fixture(failed=(0,))
+        data['results'][0]['details'] = 'private'
+        self.invoke(1, code=1, payload=json.dumps(data))
         summary = self.summary.read_text()
         self.assertTrue(summary.startswith('Earlier summary\n'))
         self.assertIn('fail (exit 1)', summary)
         self.assertIn('0 passed, 1 failed out of 1', summary)
         self.assertNotIn('private', summary)
 
-    def test_stale_report_not_advertised(self):
-        self.report.write_text('{"results":[{"status":"pass"}]}')
+    def test_always_consumer_reads_only_fresh_report_after_failure(self):
+        self.invoke(7, code=7)
+        self.assertEqual(self.outputs['status'], 'fail')
+        fresh = Path(self.outputs['report'])
+        self.assertEqual(json.loads(fresh.read_text()), self.fixture())
+        old = fresh.read_bytes()
         self.invoke(7, code=7, payload=None)
-        self.assertEqual(self.outputs['status'], 'error')
-        self.assertEqual(self.outputs['report'], '')
-        self.assertIn('pass', self.report.read_text())
+        self.assertEqual(self.outputs, {'status': 'error', 'report': '', 'total': '',
+                                        'passed': '', 'failed': '', 'exit-code': '7'})
+        self.assertEqual(fresh.read_bytes(), old)
 
     def test_invalid_reports_never_replace_existing_file(self):
         self.report.write_text('old')
@@ -270,7 +360,8 @@ class ActionTests(unittest.TestCase):
 
     def test_incomplete_matrix_cannot_be_green(self):
         self.report.write_text('old')
-        self.invoke(1, cases='base=\nother=', pythons='py1\npy2')
+        data = self.fixture(('base', 'other'), ['py1', 'py2'], completed=3)
+        self.invoke(1, cases='base=\nother=', pythons='py1\npy2', payload=json.dumps(data))
         self.assertEqual(self.outputs['status'], 'error')
         self.assertEqual(self.report.read_text(), 'old')
 
@@ -282,7 +373,7 @@ class ActionTests(unittest.TestCase):
             self.assertEqual(self.report.read_text(), 'old')
 
     def test_failed_row_cannot_be_green(self):
-        self.invoke(1, payload='{"results":[{"status":"fail"}]}')
+        self.invoke(1, payload=json.dumps(self.fixture(failed=(0,))))
         self.assertEqual(self.outputs['failed'], '1')
 
     def test_bad_report_preserves_nonzero_exit(self):

@@ -13,6 +13,9 @@ inputs:
   pythons:
     description: One interpreter name or path per line (default current Python)
     default: ''
+  require-owned:
+    description: Require each import to come from the tested wheel (true or false)
+    default: 'false'
   no-index:
     description: Ignore package indexes (true or false)
     default: 'false'
@@ -55,6 +58,7 @@ runs:
         WG_IMPORTS: ${{ inputs.imports }}
         WG_CASES: ${{ inputs.cases }}
         WG_PYTHONS: ${{ inputs.pythons }}
+        WG_REQUIRE_OWNED: ${{ inputs.require-owned }}
         WG_NO_INDEX: ${{ inputs.no-index }}
         WG_FIND_LINKS: ${{ inputs.find-links }}
         WG_TIMEOUT: ${{ inputs.timeout }}
@@ -98,6 +102,8 @@ runs:
             if not wheel.is_file() or wheel.suffix != '.whl':
                 raise ValueError('Expected a regular .whl file')
 
+            if os.environ['WG_REPORT'] == '-':
+                raise ValueError('Expected a report file, not stdout')
             report = Path(path_input('WG_REPORT')).absolute()
             if '\n' in str(report) or '\r' in str(report) or report.suffix.lower() == '.whl':
                 raise ValueError('Invalid report path; cannot overwrite a wheel')
@@ -109,13 +115,14 @@ runs:
                 if os.environ.get(key) and report.resolve() == Path(os.environ[key]).resolve():
                     raise ValueError(f'Report cannot replace {key}')
 
-            offline = os.environ['WG_NO_INDEX'].strip().lower()
-            if offline not in ('true', 'false'):
-                raise ValueError('no-index must be true or false')
             cli = Path(os.environ['GITHUB_ACTION_PATH']) / 'wheelguard.py'
             args = [sys.executable, '-I', str(cli), '--timeout=' + os.environ['WG_TIMEOUT'].strip()]
-            if offline == 'true':
-                args.append('--no-index')
+            for key, flag in [('WG_NO_INDEX', '--no-index'), ('WG_REQUIRE_OWNED', '--require-owned')]:
+                value = os.environ[key].strip().lower()
+                if value not in ('true', 'false'):
+                    raise ValueError(f'{flag[2:]} must be true or false')
+                if value == 'true':
+                    args.append(flag)
             cases = lines('WG_CASES')
             pythons = lines('WG_PYTHONS')
             links = lines('WG_FIND_LINKS')
@@ -128,12 +135,53 @@ runs:
                 args.extend(f'{flag}={value}' for value in values)
             # Match CLI identity without resolving virtual-environment symlinks.
             interpreters = {str(Path(name).expanduser().absolute()) if os.path.dirname(name) else name
-                            for name in pythons}
-            return args, wheel, report, (len(cases) or 1) * (len(interpreters) or 1)
+                            for name in (pythons or [sys.executable])}
+            labels = {case.partition('=')[0].strip() for case in (cases or ['baseline='])}
+            return args, wheel, report, interpreters, labels
+
+        def validate(data, code, interpreters, labels):
+            plan = data.get('run') if isinstance(data, dict) else None
+            if not isinstance(plan, dict):
+                raise ValueError('Missing report plan')
+            for key, expected in [('interpreters', interpreters), ('cases', labels)]:
+                values = plan.get(key)
+                if (not isinstance(values, list) or len(values) != len(expected)
+                        or not all(isinstance(v, str) for v in values) or set(values) != expected):
+                    raise ValueError(f'Inconsistent report plan: {key}')
+
+            rows = data.get('results')
+            if not isinstance(rows, list):
+                raise ValueError('Expected report results')
+            seen = set()
+            failed = 0
+            for row in rows:
+                if not isinstance(row, dict) or row.get('status') not in ('pass', 'fail'):
+                    raise ValueError('Expected pass/fail result')
+                python, label = row.get('python'), row.get('case')
+                if (not isinstance(python, str) or python not in interpreters
+                        or not isinstance(label, str) or label not in labels or (python, label) in seen):
+                    raise ValueError('Unexpected or duplicate interpreter/case pair')
+                seen.add((python, label))
+                failed += row['status'] == 'fail'
+
+            # Unique members of the requested product cover it iff the sizes agree.
+            planned = len(interpreters) * len(labels)
+            remaining = planned - len(rows)
+            stats = data.get('summary')
+            interrupted = code == 130
+            if (not isinstance(stats, dict) or stats.get('interrupted') is not interrupted
+                    or (remaining and not interrupted)):
+                raise ValueError('Inconsistent interruption status')
+            counts = dict(planned=planned, completed=len(rows), remaining=remaining,
+                          passed=len(rows) - failed, failed=failed)
+            for key, count in counts.items():
+                if type(stats.get(key)) is not int or stats[key] != count:
+                    raise ValueError(f'Inconsistent report count: {key}')
+            return counts
 
         def run(outputs):
             try:
-                args, wheel, report, expected = arguments()
+                args, wheel, report, interpreters, labels = arguments()
                 report.parent.mkdir(parents=True, exist_ok=True)
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f'WheelGuard input error: {exc}', file=sys.stderr)
@@ -148,29 +196,11 @@ runs:
                     if not fresh.is_file() and code:
                         return code
                     data = json.loads(fresh.read_text(encoding='utf-8'), parse_constant=invalid_constant)
-                    rows = data.get('results') if isinstance(data, dict) else None
-                    if not isinstance(rows, list) or len(rows) > expected or not all(
-                            isinstance(row, dict) and row.get('status') in ('pass', 'fail')
-                            for row in rows):
-                        raise ValueError(f'Expected {expected} pass/fail results')
-                    failed = sum(row['status'] == 'fail' for row in rows)
-                    stats = data.get('summary', {})
-                    remaining = expected - len(rows)
-                    if not isinstance(stats, dict):
-                        raise ValueError('Invalid report summary')
-                    interrupted = code == 130
-                    if (remaining and not interrupted) or stats.get('interrupted', False) is not interrupted:
-                        raise ValueError('Inconsistent interruption status')
-                    counts = dict(planned=expected, completed=len(rows), remaining=remaining,
-                                  passed=len(rows) - failed, failed=failed)
-                    for key, count in counts.items():
-                        if (interrupted or key in stats) and (
-                                type(stats.get(key)) is not int or stats[key] != count):
-                            raise ValueError(f'Inconsistent report count: {key}')
+                    counts = validate(data, code, interpreters, labels)
                     fresh.replace(report)
-                    outputs.update(report=str(report), remaining=remaining, total=len(rows), failed=failed,
-                                   passed=len(rows) - failed,
-                                   status='fail' if failed or code else 'pass')
+                    failed = counts['failed']
+                    outputs.update(report=str(report), remaining=counts['remaining'], total=counts['completed'],
+                                   failed=failed, passed=counts['passed'], status='fail' if failed or code else 'pass')
                     return code or int(bool(failed))
             except (ValueError, OSError, RecursionError) as exc:
                 print(f'WheelGuard report error: {exc}', file=sys.stderr)

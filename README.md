@@ -28,7 +28,7 @@ Pass one existing `PATH.whl`. Options cannot be abbreviated.
 | Option | Behavior |
 | --- | --- |
 | `-h`, `--help` | Print usage and exit. |
-| `--version` | Print `wheelguard 0.3.0` and exit. |
+| `--version` | Print `wheelguard 0.4.0` and exit. |
 | `--import NAME` | Required. Repeat for dotted module names, each in a fresh process. |
 | `--require-owned` | Check each import against the input distribution's installed file list. |
 | `--python EXECUTABLE` | Repeat to run every case on each interpreter. Defaults to the current Python. |
