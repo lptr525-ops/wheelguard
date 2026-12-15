@@ -1,4 +1,4 @@
-"""Run full structural checks with uv run --no-project --with jsonschema python -m unittest test_schema."""
+"""Run full structural checks with uv run --no-project --with jsonschema python -m unittest tests.test_schema."""
 
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-import wg_contracts
+from tools import wg_contracts
 from scripts.generate_fixtures import WHEEL, build_wheel
 
 try:
@@ -18,7 +18,7 @@ except ModuleNotFoundError as exc:
     Draft202012Validator = None
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'fixtures' / 'report-v1'
 SCHEMA = json.loads((ROOT / 'schemas' / 'report-v1.json').read_text(encoding='utf-8'))
 EXAMPLES = json.loads((FIXTURES / 'manifest.json').read_text(encoding='utf-8'))['examples']

@@ -1,0 +1,17 @@
+# Local reports and work products
+/wheelguard.json
+/report.json
+/report.xml
+/consumer report.json
+*.private.json
+*.private.xml
+.wheelguard-private/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.env
+.env.*
+!.env.example

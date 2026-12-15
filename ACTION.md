@@ -65,4 +65,4 @@ On error, counts and `report` are empty. A previous file may still exist, so use
 
 ## Offline regression tests
 
-Run `python -I -m unittest discover -v` from the checkout. For the Action alone, run `python3 -I test_action.py -v`. The tests execute the embedded Bash block with a recording CLI for controlled reports and the real CLI for validation and missing-interpreter failures. The ownership test installs two local wheels in temporary virtual environments with `--no-index` and checks the same dependency import in both modes. No GitHub runner is required.
+Run `python -I -m unittest discover -s tests -t . -v` from the checkout. For the Action alone, run `python3 -I -m unittest discover -s tests -t . -p test_action.py -v`. The tests execute the embedded Bash block with a recording CLI for controlled reports and the real CLI for validation and missing-interpreter failures. The ownership test installs two local wheels in temporary virtual environments with `--no-index` and checks the same dependency import in both modes. No GitHub runner is required.

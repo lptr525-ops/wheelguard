@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-import test_reports
+from tests import test_reports
 import wheelguard as wg
 
 

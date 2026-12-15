@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import wg_constraints
+from tools import wg_constraints
 
 
 def row(case, installed, python='py'):

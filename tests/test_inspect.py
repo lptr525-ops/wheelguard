@@ -14,7 +14,7 @@ import warnings
 import zipfile
 
 
-CLI = Path(__file__).resolve().with_name('wg_inspect.py')
+CLI = Path(__file__).resolve().parents[1] / 'tools' / 'wg_inspect.py'
 ROOT = 'demo_pkg-1.0.dist-info'
 META, WHEEL, RECORD = (ROOT + '/' + f for f in ('METADATA', 'WHEEL', 'RECORD'))
 SOURCE = 'demo_pkg/__init__.py'

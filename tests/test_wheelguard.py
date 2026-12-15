@@ -12,7 +12,7 @@ import unittest
 import zipfile
 
 
-CLI = Path(__file__).resolve().with_name('wheelguard.py')
+CLI = Path(__file__).resolve().parents[1] / 'wheelguard.py'
 
 
 def make_wheel(directory, name, version, source, requires=None):

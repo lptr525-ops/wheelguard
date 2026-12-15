@@ -1,6 +1,6 @@
 # Running a WheelGuard matrix
 
-Keep `wg_matrix.py` beside `wheelguard.py`. The runner needs Python 3.10 or newer and uses only the standard library. Run it only with trusted plans, interpreters and packages. A virtual environment is not a sandbox.
+Run the matrix tool from the repository root. The runner needs Python 3.10 or newer and uses only the standard library. Run it only with trusted plans, interpreters and packages. A virtual environment is not a sandbox.
 
 Save this as `plan.json` next to `dist/` and `wheelhouse/`. Substitute your own wheel filenames and import names.
 
@@ -29,9 +29,9 @@ Save this as `plan.json` next to `dist/` and `wheelhouse/`. Substitute your own 
 ```
 
 ```sh
-python3 -I wg_matrix.py plan.json --dry-run
-python3 -I wg_matrix.py plan.json --only arrays --json arrays.json
-python3 -I wg_matrix.py plan.json --json results.json
+python3 -I tools/wg_matrix.py plan.json --dry-run
+python3 -I tools/wg_matrix.py plan.json --only arrays --json arrays.json
+python3 -I tools/wg_matrix.py plan.json --json results.json
 ```
 
 The preview prints the effective settings and counts five environments. `arrays` uses four interpreter/case pairs. WheelGuard checks both imports in each environment. `reader` uses one pair and adds no dependency pin. Repeat `--only NAME` to select several tests. They run once each in file order.
@@ -52,4 +52,4 @@ The runner calls the sibling CLI once per selected test and continues after fail
 
 `summary` counts planned, passed, failed and unreported environments. `failures_by_stage` groups failed rows by stage. `errors` counts tests with runner or report problems. For example, a missing interpreter normally produces a `venv` failure, while a missing child report leaves all its environments unreported. Look under `tests` for the original result rows or an error and the last 4096 bytes of child output when available.
 
-Exit codes: `0` for a successful preview or all passes, `1` for failures or report errors, `2` for invalid arguments or plans. Run the offline regression suite with `python3 -I test_matrix.py -v`.
+Exit codes: `0` for a successful preview or all passes, `1` for failures or report errors, `2` for invalid arguments or plans. Run the offline regression suite with `python3 -I -m unittest discover -s tests -t . -p test_matrix.py -v`.

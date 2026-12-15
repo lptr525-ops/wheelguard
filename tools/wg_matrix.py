@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 
-CLI = Path(__file__).resolve().with_name('wheelguard.py')
+CLI = Path(__file__).resolve().parents[1] / 'wheelguard.py'
 OPTIONS = {'imports', 'pythons', 'cases', 'no_index', 'find_links', 'timeout'}
 
 

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from test_wheelguard import CLI, make_wheel
+from tests.test_wheelguard import CLI, make_wheel
 
 
 class ImportEvidence(unittest.TestCase):

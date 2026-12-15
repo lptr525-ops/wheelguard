@@ -3,8 +3,8 @@
 Run the standalone checker from a checkout with Python 3.10 or newer. It reads ZIP members directly, without extracting files, importing wheel code or contacting an index.
 
 ```sh
-python3 -I wg_inspect.py dist/example-1.0-py3-none-any.whl
-python3 -I wg_inspect.py --json dist/*.whl > inspection.json
+python3 -I tools/wg_inspect.py dist/example-1.0-py3-none-any.whl
+python3 -I tools/wg_inspect.py --json dist/*.whl > inspection.json
 ```
 
 Exit status is `0` if all wheels pass, `1` if any wheel fails or cannot be read, and `2` for CLI usage errors. A bad wheel does not stop the batch.
@@ -20,4 +20,4 @@ JSON contains a `results` array in argument order. Each result gives `path`, `st
 
 A pass establishes internal consistency, not authenticity, installability or runtime compatibility. The checker does not verify signatures or resolve dependencies. It reads payloads in 1 MiB chunks and rejects `METADATA` or `WHEEL` over 16 MiB each. It does not bound total decompression work or memory for the file list.
 
-Run the offline tests with `python3 -I test_inspect.py -v`.
+Run the offline tests with `python3 -I -m unittest discover -s tests -t . -p test_inspect.py -v`.

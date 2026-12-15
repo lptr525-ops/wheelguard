@@ -9,7 +9,7 @@ import unittest
 
 class ConstraintsOutputTests(unittest.TestCase):
     def test_buffered_export_to_closed_pipe(self):
-        cli = Path(__file__).resolve().with_name('wg_constraints.py')
+        cli = Path(__file__).resolve().parents[1] / 'tools' / 'wg_constraints.py'
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / 'report.json'
             row = {'case': 'demo', 'python': '3.10', 'installed': {'demo': '1'}}

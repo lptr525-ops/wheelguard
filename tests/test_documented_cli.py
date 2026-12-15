@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from test_wheelguard import CLI, make_wheel
+from tests.test_wheelguard import CLI, make_wheel
 
 
 README = CLI.with_name('README.md').read_text(encoding='utf-8')

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import wheelguard as wg
-from test_wheelguard import make_wheel
+from tests.test_wheelguard import make_wheel
 
 
 class IdentityTests(unittest.TestCase):

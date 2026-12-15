@@ -1,12 +1,12 @@
 # Compare WheelGuard inventories and export pip constraints
 
-Run `wg_constraints.py` from the checkout with Python 3.10 or later. It reads the UTF-8 JSON report from `wheelguard --json` without installing packages or running the recorded interpreters.
+Run `tools/wg_constraints.py` from the checkout with Python 3.10 or later. It reads the UTF-8 JSON report from `wheelguard --json` without installing packages or running the recorded interpreters.
 
 ```sh
-python3 wg_constraints.py export report.json --case old --python python3.11 -o pins.txt
-python3 wg_constraints.py diff report.json --case old --other-case new --python python3.11
-python3 wg_constraints.py diff report.json --case old --against rerun.json --other-case old --json
-python3 wg_constraints.py conflicts report.json --python python3.11 --json
+python3 tools/wg_constraints.py export report.json --case old --python python3.11 -o pins.txt
+python3 tools/wg_constraints.py diff report.json --case old --other-case new --python python3.11
+python3 tools/wg_constraints.py diff report.json --case old --against rerun.json --other-case old --json
+python3 tools/wg_constraints.py conflicts report.json --python python3.11 --json
 ```
 
 Use the exact `case` label and `python` executable string in `results`, not `python_version`. Omit `--python` when the label alone identifies one row. For `diff`, `--other-python` defaults to `--python`. Without `--against`, both rows come from the same report.
@@ -27,4 +27,4 @@ A completed comparison returns 0 even when it finds differences. Input and outpu
 
 A failed import can still leave a usable `installed` inventory. An empty or missing inventory in a selected row stops the command. The tool rejects ambiguous selections, duplicate JSON keys, colliding distribution names and versions outside the supported concrete PEP 440 syntax (ASCII, at most 512 characters, no surrounding whitespace). It never substitutes the requested requirement for an observed version.
 
-Run the offline tests with `python3 -m unittest -v test_constraints`.
+Run the offline tests with `python3 -m unittest -v tests.test_constraints`.

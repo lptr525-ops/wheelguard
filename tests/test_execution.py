@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import wheelguard as wg
-from test_wheelguard import CLI, make_wheel
+from tests.test_wheelguard import CLI, make_wheel
 
 
 class ExecutionTests(unittest.TestCase):

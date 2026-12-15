@@ -1,5 +1,4 @@
 """Exercise the action's Bash block with fake reports and real offline installations."""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,7 +11,9 @@ import textwrap
 import unittest
 
 
-ROOT = Path(__file__).resolve().parent
+from tests.test_wheelguard import make_wheel
+
+ROOT = Path(__file__).resolve().parents[1]
 METADATA, SCRIPT = (ROOT / 'action.yml').read_text(encoding='utf-8').split('      run: |\n')
 SCRIPT = textwrap.dedent(SCRIPT)
 BINDINGS = dict(re.findall(r'^(?: +)(WG_\w+): \$\{\{ inputs\.([\w-]+) }}$', METADATA, re.M))
@@ -118,12 +119,8 @@ class ActionTests(unittest.TestCase):
                 self.assertIn(f'{key} must be', self.log)
 
     def test_real_cli_dependency_ownership(self):
-        # Load the checkout's wheel builder even under python -I.
-        spec = importlib.util.spec_from_file_location('test_wheelguard', ROOT / 'test_wheelguard.py')
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
-        wheel = builder.make_wheel(self.root, 'wg_consumer', '1', 'import wghelper', 'wghelper')
-        builder.make_wheel(self.root, 'wghelper', '1', 'value = 12')
+        wheel = make_wheel(self.root, 'wg_consumer', '1', 'import wghelper', 'wghelper')
+        make_wheel(self.root, 'wghelper', '1', 'value = 12')
         inputs = {'wheel': wheel.name, 'imports': 'wg_consumer\nwghelper',
                   'no-index': 'true', 'find-links': '.', 'pythons': sys.executable}
         self.invoke(real=True, **inputs)

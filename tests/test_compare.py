@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-import wg_compare as cli
+from tools import wg_compare as cli
 
 
 def row(case='base', python='python3', stage='complete', **kwargs):
@@ -239,7 +239,7 @@ class Command(unittest.TestCase):
         # A missing executable stops WheelGuard before it creates a venv or runs pip.
         wheel = self.new.with_name('demo-2-py3-none-any.whl')
         wheel.touch()
-        producer = Path(cli.__file__).with_name('wheelguard.py')
+        producer = Path(cli.__file__).resolve().parents[1] / 'wheelguard.py'
         proc = subprocess.run([sys.executable, '-I', producer, wheel, '--import', 'demo',
                                '--python', self.new.with_name('absent'), '--json', self.new,
                                '--no-index'], capture_output=True, timeout=10)

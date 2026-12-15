@@ -44,13 +44,13 @@ The seven scripts remain available from the tagged source. Test each against rea
 
 | Script | Required interoperability check before 1.0 |
 | --- | --- |
-| [wg_contracts.py](CONTRACTS.md) | Accept a complete passing producer report. Reject missing pairs and interrupted reports. Check requested coverage against observed interpreters. |
-| [wg_compare.py](COMPARE.md) | Reordering results must not create regressions. Removing a case must never count as a recovery. |
-| [wg_matrix.py](MATRIX.md) | Job labels survive aggregation, even when two jobs have identical settings. Cross-check preview counts against actual child runs. |
-| [wg_inspect.py](INSPECT.md) | Inspect WheelGuard’s own built wheel and a known-good compiled fixture. A deliberately inconsistent fixture must produce an actionable reason. |
-| [wg_constraints.py](CONSTRAINTS.md) | Export a selected inventory, install from a local fixture set with those constraints and compare observed versions. Explain why constraints are not a lockfile. |
-| [wg_diagnostics.py](DIAGNOSTICS.md) | Classify recorded failure lines by stage. Preserve an unknown category rather than guessing an ABI cause from a generic import error. |
-| [wg_replay.py](REPLAY.md) | Check a manifest without importing anything by default. A mismatch in platform, bundled tooling or artifacts must be distinct from a reproduced failure. |
+| [tools/wg_contracts.py](CONTRACTS.md) | Accept a complete passing producer report. Reject missing pairs and interrupted reports. Check requested coverage against observed interpreters. |
+| [tools/wg_compare.py](COMPARE.md) | Reordering results must not create regressions. Removing a case must never count as a recovery. |
+| [tools/wg_matrix.py](MATRIX.md) | Job labels survive aggregation, even when two jobs have identical settings. Cross-check preview counts against actual child runs. |
+| [tools/wg_inspect.py](INSPECT.md) | Inspect WheelGuard’s own built wheel and a known-good compiled fixture. A deliberately inconsistent fixture must produce an actionable reason. |
+| [tools/wg_constraints.py](CONSTRAINTS.md) | Export a selected inventory, install from a local fixture set with those constraints and compare observed versions. Explain why constraints are not a lockfile. |
+| [tools/wg_diagnostics.py](DIAGNOSTICS.md) | Classify recorded failure lines by stage. Preserve an unknown category rather than guessing an ABI cause from a generic import error. |
+| [tools/wg_replay.py](REPLAY.md) | Check a manifest without importing anything by default. A mismatch in platform, bundled tooling or artifacts must be distinct from a reproduced failure. |
 
 Defer a hosted dashboard, AI-generated fixes, remote execution, automatic dependency range discovery, parallel schedulers, alternative installers and a public Python API. Reconsider only when a pilot identifies a concrete blocked release. Star counts and grant applications do not enter release decisions.
 

@@ -35,7 +35,7 @@ raise SystemExit(wheelguard.main())
         os.close(reader)
         with os.fdopen(writer, 'wb') as output:
             result = subprocess.run([sys.executable, '-c', script, *self.argv[1:]],
-                                    cwd=Path(__file__).parent, stdout=output, stderr=subprocess.PIPE)
+                                    cwd=Path(__file__).resolve().parents[1], stdout=output, stderr=subprocess.PIPE)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.json.read_bytes())['summary']['passed'], 2)
         self.assertEqual(len(ET.parse(self.xml).findall('testcase')), 2)

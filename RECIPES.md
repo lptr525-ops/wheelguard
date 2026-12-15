@@ -75,7 +75,7 @@ from pathlib import Path
 row, = json.loads(Path(sys.argv[1]).read_text())['results']
 assert row['stage'] == 'import' and "No module named 'consumerdemo.missing'" in row['details']
 PY
-python3 -I wg_compare.py "$work/good.json" "$work/broken.json"
+python3 -I tools/wg_compare.py "$work/good.json" "$work/broken.json"
 ```
 
 To test the repair, run `check repaired 1.3` in the same shell before the final comparison and compare `broken.json` with `repaired.json` instead. The [comparator](COMPARE.md) reports `recovery` and exits `0`.

@@ -7,11 +7,11 @@ import sys
 import tempfile
 import unittest
 
-from test_wheelguard import CLI, make_wheel
-from wg_contracts import validate
+from tests.test_wheelguard import CLI, make_wheel
+from tools.wg_contracts import validate
 
 
-GATE = Path(__file__).with_name('wg_contracts.py').resolve()
+GATE = Path(__file__).resolve().parents[1] / 'tools' / 'wg_contracts.py'
 
 
 def report(legacy=False):

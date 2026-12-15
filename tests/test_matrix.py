@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 FAKE = '''
 import json, sys
 from pathlib import Path
@@ -59,8 +59,9 @@ class Matrix(unittest.TestCase):
         self.root = Path(tmp.name)
         self.base = self.root / 'plans'
         self.base.mkdir()
-        self.script = self.root / 'wg_matrix.py'
-        shutil.copyfile(ROOT / self.script.name, self.script)
+        (self.root / 'tools').mkdir()
+        self.script = self.root / 'tools' / 'wg_matrix.py'
+        shutil.copyfile(ROOT / 'tools' / self.script.name, self.script)
         (self.root / 'wheelguard.py').write_text(FAKE, encoding='utf-8')
         self.plan = self.base / 'plan.json'
         self.calls = self.root / 'calls'
@@ -182,7 +183,7 @@ class Matrix(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_real_cli_grid(self):
-        self.script = ROOT / 'wg_matrix.py'
+        self.script = ROOT / 'tools' / 'wg_matrix.py'
         self.test.update(pythons=['./missing1', './missing2'], cases={'base': '', 'pin': 'x==2'})
         result = self.report(code=1)
         rows = result['tests'][0]['results']
@@ -204,7 +205,7 @@ class Matrix(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_real_cli_relative_dependency(self):
-        self.script = ROOT / 'wg_matrix.py'
+        self.script = ROOT / 'tools' / 'wg_matrix.py'
         self.test.update(pythons=['./missing'], cases={'base': '', 'local': './deps/pkg.whl'})
         result = self.report(code=1)
         self.assertEqual(result['summary'], dict(planned=2, passed=0, failed=2, unreported=0,

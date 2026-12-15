@@ -184,6 +184,8 @@ def parse_args(argv=None):
                         help='interpreter to test (repeatable; default: current Python)')
     parser.add_argument('--case', action='append', metavar='LABEL=REQUIREMENT',
                         help='extra pip requirement, e.g. old=numpy==1.26.4; use LABEL= for no extra requirement')
+    parser.add_argument('--redact', action='store_true',
+                        help='share only aggregate JSON counts; requires --json and excludes JUnit')
     parser.add_argument('--quiet', '-q', action='store_true',
                         help='show only failures and the summary')
     parser.add_argument('--junit-xml', type=Path, metavar='FILE',
@@ -195,6 +197,8 @@ def parse_args(argv=None):
     parser.add_argument('--timeout', type=float, default=120, metavar='SECONDS',
                         help='time limit per subprocess (positive, max 2147483; default: 120)')
     args = parser.parse_args(argv)
+    if args.redact and (args.json is None or args.junit_xml is not None):
+        parser.error('--redact requires --json and cannot be combined with --junit-xml')
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error('--timeout must be a positive finite number')
     # poll() takes a signed 32-bit millisecond count on common platforms.
@@ -594,6 +598,17 @@ def terminal(text, stream):
                 pass
 
 
+def public_summary(report):
+    # Never copy raw strings, nested report sections or new fields by default.
+    summary = report['summary']
+    counts = {key: summary[key] for key in ('planned', 'completed', 'passed', 'failed', 'remaining')}
+    if any(type(n) is not int or n < 0 for n in counts.values()):
+        raise ValueError('invalid summary counts')
+    if type(summary['interrupted']) is not bool:
+        raise ValueError('invalid interruption status')
+    return dict(format='wheelguard-public-summary-v1', interrupted=summary['interrupted'], **counts)
+
+
 def write_reports(args, report):
     failed = False
     destinations = [('JSON', args.json), ('JUnit XML', args.junit_xml)]
@@ -605,7 +620,8 @@ def write_reports(args, report):
             continue
         try:
             if kind == 'JSON':
-                text = json.dumps(report, indent=2, allow_nan=False) + '\n'
+                data = public_summary(report) if args.redact else report
+                text = json.dumps(data, indent=2, allow_nan=False) + '\n'
                 if path == '-':
                     try:
                         print(text, end='', flush=True)
@@ -626,7 +642,8 @@ def write_reports(args, report):
                 text = junit_report(report)
             atomic_report(path, text, args)
         except (OSError, ValueError, TypeError, RuntimeError) as exc:
-            terminal(f'Cannot write {kind} report to {path}: {exc}', sys.stderr)
+            terminal('Cannot write public summary' if args.redact else
+                     f'Cannot write {kind} report to {path}: {exc}', sys.stderr)
             failed = True
     return failed
 
@@ -638,12 +655,12 @@ def main():
     try:
         check_report_paths(args)
     except (OSError, ValueError, RuntimeError) as exc:
-        terminal(f'Invalid report path: {exc}', sys.stderr)
+        terminal('Invalid report path' if args.redact else f'Invalid report path: {exc}', sys.stderr)
         return 2
     try:
         args.wheel_sha256 = wheel_digest(args.wheel)
     except OSError as exc:
-        terminal(f'Cannot read wheel: {exc}', sys.stderr)
+        terminal('Cannot read wheel' if args.redact else f'Cannot read wheel: {exc}', sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
@@ -657,10 +674,12 @@ def main():
         for python in args.python:
             for label, requirement in args.cases.items():
                 heading = f'[{len(results) + 1}/{total}] [{python} / {label}] {requirement or "(baseline)"}'
-                if not args.quiet:
+                if not args.quiet and not args.redact:
                     terminal(heading, stream)
                 row = test_case(args, python, label, requirement)
                 results.append(row)
+                if args.redact:
+                    continue
                 if args.quiet:
                     if row['status'] == 'pass':
                         continue
@@ -689,7 +708,7 @@ def main():
         if summary['interrupted']:
             terminal(f"Interrupted: {summary['remaining']} unfinished", sys.stderr)
         terminal(f"{summary['passed']} passed, {summary['failed']} failed in {summary['seconds']}s", stream)
-        if summary['failed']:
+        if summary['failed'] and not args.redact:
             counts = ', '.join(f'{key}={value}' for key, value in sorted(summary['failures_by_stage'].items()))
             terminal(f'Failures by stage: {counts}', stream)
     except KeyboardInterrupt:

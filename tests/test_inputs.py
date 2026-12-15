@@ -1,7 +1,6 @@
 """Offline argument tests. No interpreter, pip, or wheel code is executed."""
 
 from contextlib import redirect_stderr
-from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
 import os
 from pathlib import Path
@@ -10,10 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-
-spec = spec_from_file_location('wheelguard', Path(__file__).with_name('wheelguard.py'))
-wg = module_from_spec(spec)
-spec.loader.exec_module(wg)
+import wheelguard as wg
 
 
 class InputTests(unittest.TestCase):

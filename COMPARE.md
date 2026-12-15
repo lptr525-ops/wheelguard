@@ -3,9 +3,9 @@
 Run the comparator from the checkout with Python 3.10 or later. Give it two report files created by WheelGuard's `--json FILE`, baseline first. It reads the reports offline and never opens the wheels or runs the recorded interpreters.
 
 ```sh
-python3 wg_compare.py released.json candidate.json
-python3 wg_compare.py released.json candidate.json --json > comparison.json
-python3 wg_compare.py released.json candidate.json --fail-on-failure --fail-on-drift
+python3 tools/wg_compare.py released.json candidate.json
+python3 tools/wg_compare.py released.json candidate.json --json > comparison.json
+python3 tools/wg_compare.py released.json candidate.json --fail-on-failure --fail-on-drift
 ```
 
 Use a separate output path. Shell redirection truncates the destination before Python starts.
@@ -40,4 +40,4 @@ A changed requirement string blocks a matched row even when both runs passed. Th
 
 `packages` lists changed distributions by normalized name with `before` and `after` versions. A null version means the distribution was absent. An empty list means identical inventories. If either run stopped before inventory or the row is unmatched, both `packages` and `python_changed` are `null`. The comparator reports no invented removals in that case. The output includes requirement strings; review them before sharing reports.
 
-Run the offline tests with `python3 -B test_compare.py -v`.
+Run the offline tests with `python3 -I -m unittest discover -s tests -t . -p test_compare.py -v`.

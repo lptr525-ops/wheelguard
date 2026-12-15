@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from test_wheelguard import CLI, make_wheel
+from tests.test_wheelguard import CLI, make_wheel
 
 
 class Interop(unittest.TestCase):
@@ -15,7 +15,8 @@ class Interop(unittest.TestCase):
             root = Path(directory)
 
             def invoke(script, *args, expected=0):
-                result = subprocess.run([sys.executable, '-I', str(CLI.with_name(script)), *args],
+                path = CLI if script == CLI.name else CLI.parent / 'tools' / script
+                result = subprocess.run([sys.executable, '-I', str(path), *args],
                                         cwd=root, capture_output=True, text=True, timeout=180)
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 return result.stdout

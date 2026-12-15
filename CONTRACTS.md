@@ -3,7 +3,7 @@
 Run the companion with Python 3.10 or later. It reads a UTF-8 JSON file or `-` for standard input. It does not install packages, import the reported modules or open paths named in the report.
 
 ```sh
-python3 wg_contracts.py report.json --require-plan \
+python3 tools/wg_contracts.py report.json --require-plan \
   --require-import sample.api --require-case base --require-case old \
   --require-python 3.10 --require-python 3.12
 ```
@@ -24,4 +24,4 @@ Legacy reports contain `wheel`, `imports` and `results` but no plan. The gate ch
 
 A case must retain its requirement across interpreters. Each interpreter must report a consistent Python version. Failures before inventory completes must have a null version and empty inventory. Later rows need a version and nonempty inventory with distinct distribution names after normalization. A passing row must reach `complete` and list the requested imports in its success message. When present, import receipts must agree with the module sequence. The gate does not verify distribution ownership or resolve dependency requirements.
 
-Run `python3 -B test_contracts.py` offline. The integration test builds a temporary wheel and uses the local interpreter’s `venv` and `ensurepip` support.
+Run `python3 -I -m unittest discover -s tests -t . -p test_contracts.py -v` offline. The integration test builds a temporary wheel and uses the local interpreter’s `venv` and `ensurepip` support.

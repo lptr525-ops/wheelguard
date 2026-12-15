@@ -11,7 +11,7 @@ import time
 import unittest
 import xml.etree.ElementTree as ET
 
-from test_wheelguard import CLI, make_wheel
+from tests.test_wheelguard import CLI, make_wheel
 
 
 # The descendant announces readiness itself, after inheriting the import

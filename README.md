@@ -33,6 +33,7 @@ Pass one existing `PATH.whl`. Options cannot be abbreviated.
 | `--require-owned` | Check each import against the input distribution's installed file list. |
 | `--python EXECUTABLE` | Repeat to run every case on each interpreter. Defaults to the current Python. |
 | `--case LABEL=REQUIREMENT` | Repeat to add cases. Each adds one pip requirement. `--case label=` adds none. Default: `baseline=`. |
+| `--redact` | With `--json`, emit only a public count summary. Incompatible with JUnit. See [privacy guidance](PRIVACY.md). |
 | `--quiet`, `-q` | Show only failures and the summary. |
 | `--junit-xml FILE` | Write JUnit XML to a file distinct from the JSON report. |
 | `--json FILE` | Write JSON to a file. With `--json -`, JSON goes to stdout and progress to stderr. |
@@ -125,9 +126,15 @@ See the [Action guide](ACTION.md), [migration notes](MIGRATION.md) and [changelo
 
 See the [report schema](schemas/report-v1.json), [example reports](fixtures/report-v1/manifest.json) and [1.0 roadmap](ROADMAP.md).
 
+## Privacy and reporting
+
+Read [PRIVACY.md](PRIVACY.md) before sharing logs or reports. See [SECURITY.md](SECURITY.md) for private reporting guidance.
+
 ## Development
 
-Run `python -I -m unittest discover -v` from the checkout. The offline tests build tiny wheels locally, including one with declared dependencies that install successfully but lack an API the package imports.
+`wheelguard.py` is the CLI. The seven checkout-only commands live in `tools/`, the regression suite in `tests/`, and fixture generators in `scripts/`. For example, run `python tools/wg_inspect.py dist/*.whl` from the repository root.
+
+Run `python -I -m unittest discover -s tests -t . -v` from the checkout. The offline tests build tiny wheels locally, including one with declared dependencies that install successfully but lack an API the package imports.
 
 For a bug report, include the wheel filename, Python version, OS, command and failing stage. Remove private paths and index URLs. A small fixture that demonstrates the failure makes a useful regression test.
 

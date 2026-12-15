@@ -1,4 +1,4 @@
-"""Offline tests: python -I test_replay.py -v"""
+"""Offline tests: python -I -m unittest discover -s tests -t . -p test_replay.py -v"""
 
 from contextlib import redirect_stdout
 import hashlib
@@ -13,8 +13,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import wg_replay as replay
+from tools import wg_replay as replay
 
 
 class Replay(unittest.TestCase):

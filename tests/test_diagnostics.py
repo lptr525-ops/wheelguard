@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-CLI = Path(__file__).resolve().with_name('wg_diagnostics.py')
+CLI = Path(__file__).resolve().parents[1] / 'tools' / 'wg_diagnostics.py'
 api = runpy.run_path(str(CLI))
 classify = api['classify']
 summarize = api['summarize']
@@ -37,7 +37,7 @@ class DiagnosticsTests(unittest.TestCase):
             return process
 
     def test_historical_benchmark(self):
-        data = CLI.with_name('benchmark.json').read_bytes()
+        data = (CLI.parents[1] / 'benchmark.json').read_bytes()
         process = self.invoke(data, '--json')
         self.assertEqual(process.returncode, 0, process.stderr)
         summary = json.loads(process.stdout)

@@ -1,0 +1,2 @@
+# The source distribution ships the CLI; the test suite needs the full checkout.
+prune tests

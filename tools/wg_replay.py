@@ -304,7 +304,7 @@ def execute(target, modules, row, selected, timeout):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('directories', nargs='+', type=Path, metavar='WHEELHOUSE')
-    parser.add_argument('--benchmark', type=Path, default=Path(__file__).with_name('benchmark.json'))
+    parser.add_argument('--benchmark', type=Path, default=Path(__file__).resolve().parents[1] / 'benchmark.json')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--run', action='store_true', help='execute the trusted benchmark imports')
     mode.add_argument('--verify-only', action='store_true', help='validate without imports (default)')

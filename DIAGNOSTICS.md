@@ -3,9 +3,9 @@
 Use Python 3.10 or later. The reader needs only the standard library and the saved JSON. It never opens the wheel, runs an interpreter named in a report or contacts a package index.
 
 ```sh
-python3 -I wg_diagnostics.py benchmark.json
-python3 -I wg_diagnostics.py wheelguard.json --json > triage.json
-python3 -I test_diagnostics.py -v
+python3 -I tools/wg_diagnostics.py benchmark.json
+python3 -I tools/wg_diagnostics.py wheelguard.json --json > triage.json
+python3 -I -m unittest discover -s tests -t . -p test_diagnostics.py -v
 ```
 
 Use a different output file from the input. The shell truncates a redirection target before Python starts. Review the evidence before sharing it: diagnostic lines can contain private paths or index URLs.
