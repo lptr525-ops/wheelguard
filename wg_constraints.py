@@ -7,6 +7,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import os
 import sys
 import tempfile
 
@@ -187,7 +188,9 @@ def main(argv=None):
                 # Avoid another failed flush at shutdown overriding argparse's exit code.
                 if sys.stdout is sys.__stdout__:
                     with suppress(OSError):
-                        sys.stdout.close()
+                        # Python 3.14 argparse probes stdout while formatting errors.
+                        with open(os.devnull, 'wb') as sink:
+                            os.dup2(sink.fileno(), sys.stdout.fileno())
                 raise
         else:
             save(args.output, text, inputs)
