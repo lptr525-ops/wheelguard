@@ -18,7 +18,7 @@ import threading
 import time
 
 
-__version__ = '0.2.0'
+__version__ = '0.3.0'
 
 
 INVENTORY = """
@@ -421,7 +421,9 @@ def test_case(args, python, label, requirement):
         executable = shutil.which(python)
         if not executable:
             raise StepError(f'interpreter not found or not executable: {python}')
-        with tempfile.TemporaryDirectory(prefix='wheelguard-') as work:
+        workspace = tempfile.TemporaryDirectory(prefix='wheelguard-')
+        try:
+            work = workspace.name
             root = Path(work) / 'env'
             run([os.path.abspath(executable), '-I', '-m', 'venv', str(root)], work, args.timeout)
             interpreter = root / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
@@ -459,6 +461,13 @@ def test_case(args, python, label, requirement):
                 except StepError as exc:
                     raise StepError(f'{name}: {exc}') from None
             row['stage'] = 'cleanup'
+        finally:
+            try:
+                workspace.cleanup()
+            except (OSError, ValueError, OverflowError) as exc:
+                row['cleanup_error'] = str(exc)
+                if row['stage'] == 'cleanup':
+                    raise  # Otherwise let the original exception propagate.
         row.update(status='pass', stage='complete', details='Imported ' + ', '.join(args.imports))
     except (StepError, OSError, ValueError, OverflowError) as exc:
         row['details'] = str(exc)
@@ -466,16 +475,25 @@ def test_case(args, python, label, requirement):
     return row
 
 
-def check_report_paths(args):
+def check_report_paths(args, publishing=None):
     paths = []
-    wheel = args.wheel.resolve()
+    inputs = [args.wheel]
+    for requirement in args.cases.values():
+        source = _case_input(requirement)
+        if source is not None:
+            inputs.append(source)
     for option, path in (('--json', args.json), ('--junit-xml', args.junit_xml)):
         if path is None or (option == '--json' and path == '-'):
             continue
         resolved = path.resolve()
-        if (resolved == wheel or path.is_symlink() or
-                (path.exists() and (not path.is_file() or path.samefile(args.wheel)))):
-            raise ValueError(f'{option} must name a regular file other than the wheel, not a link')
+        # A newly invalid destination must not block the other format.
+        if publishing is None or path == publishing:
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError(f'{option} must name a regular file, not a link')
+            for source in inputs:
+                if (resolved == source.resolve() or
+                        (path.exists() and source.exists() and path.samefile(source))):
+                    raise ValueError(f'{option} must differ from the wheel and local case inputs')
         for other, destination in paths:
             if (resolved == destination or resolved in destination.parents or
                     destination in resolved.parents or
@@ -487,8 +505,6 @@ def check_report_paths(args):
 def atomic_report(path, text, args):
     # Close before replacing on Windows. A sibling temp keeps the rename on one filesystem.
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Creating parents or publishing the first report can reveal filesystem aliases.
-    check_report_paths(args)
     stream = tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='\n',
                                          dir=path.parent, delete=False)
     temporary = Path(stream.name)
@@ -497,6 +513,7 @@ def atomic_report(path, text, args):
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
+        check_report_paths(args, publishing=path)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -579,14 +596,31 @@ def terminal(text, stream):
 
 def write_reports(args, report):
     failed = False
-    for kind, path in (('JSON', args.json), ('JUnit XML', args.junit_xml)):
+    destinations = [('JSON', args.json), ('JUnit XML', args.junit_xml)]
+    if args.json == '-':
+        # Finish replaceable files first; stdout cannot be rolled back.
+        destinations.reverse()
+    for kind, path in destinations:
         if path is None:
             continue
         try:
             if kind == 'JSON':
                 text = json.dumps(report, indent=2, allow_nan=False) + '\n'
                 if path == '-':
-                    print(text, end='', flush=True)
+                    try:
+                        print(text, end='', flush=True)
+                    except KeyboardInterrupt:
+                        # Retrying could append a second document to a partial stream.
+                        report['summary']['interrupted'] = True
+                        return True
+                    except OSError:
+                        # Avoid another failed flush during interpreter shutdown.
+                        if sys.stdout is sys.__stdout__:
+                            try:
+                                sys.stdout.close()
+                            except OSError:
+                                pass
+                        raise
                     continue
             else:
                 text = junit_report(report)
@@ -640,16 +674,27 @@ def main():
                     terminal('    ' + line, stream)
     except KeyboardInterrupt:
         interrupted = True
-    report = make_report(args, results, started_at, time.monotonic() - start, interrupted)
+    # Retry publication once from the completed rows, never rerun a case.
+    for attempt in range(2):
+        try:
+            report = make_report(args, results, started_at, time.monotonic() - start, interrupted)
+            write_failed = write_reports(args, report)
+            break
+        except KeyboardInterrupt:
+            if attempt:
+                return 130
+            interrupted = True
     summary = report['summary']
-    if interrupted:
-        terminal(f"Interrupted: {summary['remaining']} unfinished", sys.stderr)
-    terminal(f"{summary['passed']} passed, {summary['failed']} failed in {summary['seconds']}s", stream)
-    if summary['failed']:
-        counts = ', '.join(f'{key}={value}' for key, value in sorted(summary['failures_by_stage'].items()))
-        terminal(f'Failures by stage: {counts}', stream)
-    write_failed = write_reports(args, report)
-    return 130 if interrupted else int(write_failed or bool(summary['failed']))
+    try:
+        if summary['interrupted']:
+            terminal(f"Interrupted: {summary['remaining']} unfinished", sys.stderr)
+        terminal(f"{summary['passed']} passed, {summary['failed']} failed in {summary['seconds']}s", stream)
+        if summary['failed']:
+            counts = ', '.join(f'{key}={value}' for key, value in sorted(summary['failures_by_stage'].items()))
+            terminal(f'Failures by stage: {counts}', stream)
+    except KeyboardInterrupt:
+        return 130
+    return 130 if summary['interrupted'] else int(write_failed or bool(summary['failed']))
 
 
 if __name__ == '__main__':

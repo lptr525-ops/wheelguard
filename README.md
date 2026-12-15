@@ -28,7 +28,7 @@ Pass one existing `PATH.whl`. Options cannot be abbreviated.
 | Option | Behavior |
 | --- | --- |
 | `-h`, `--help` | Print usage and exit. |
-| `--version` | Print `wheelguard 0.2.0` and exit. |
+| `--version` | Print `wheelguard 0.3.0` and exit. |
 | `--import NAME` | Required. Repeat for dotted module names, each in a fresh process. |
 | `--require-owned` | Check each import against the input distribution's installed file list. |
 | `--python EXECUTABLE` | Repeat to run every case on each interpreter. Defaults to the current Python. |
@@ -53,6 +53,16 @@ The JSON report includes the failing stage, installed versions when available an
 Exit `0` means all cases passed, `1` indicates a failed case, wheel read or report write, `2` means invalid arguments or report paths, and `130` means interruption. A failed case does not stop later cases.
 
 Only run trusted artifacts and dependencies. A virtual environment isolates packages, not code execution. Imports run with your account's permissions. A passing result covers only the modules and environments tested, not the package's full behavior.
+
+## Execution limits
+
+WheelGuard retains the first 32 KiB and last 224 KiB of each child’s combined output, with a truncation notice between them when needed. Private data can still appear at either end. Before sharing, replace local paths such as `/home/demo/project` with `<project>` and private index URLs with `<index>`.
+
+When an import or installation fails and cleanup also fails, `stage` and `details` describe the original failure and `cleanup_error` records the second error. A cleanup failure alone fails the case. For strict namespace checks, a file recorded by the distribution beneath a namespace root counts as a contribution. This does not establish ownership of every module in a shared namespace. Check the specific dotted module if that distinction matters.
+
+After a handled interrupt, WheelGuard returns 130 and attempts to preserve completed cases. If file publication is interrupted it retries once, without re-executing cases. A second interruption, abrupt termination, or an interrupt before initial hashing completes can leave no report. Partial stdout cannot be rolled back. Always check the process exit code and use new output paths for each job.
+
+`--no-index` does not prevent direct URL downloads or network calls made by imported code. To test offline, supply every required wheel locally and disable networking in the runner. Use trusted interpreters and artifacts only.
 
 ## Two historical failures
 

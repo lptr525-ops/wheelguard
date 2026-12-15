@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Preserve the primary failure if temporary environment cleanup fails, and record a separate `cleanup_error`.
+- Retry interrupted file publication once and recheck local input aliases before replacing a report.
+- Write JUnit before streaming JSON, so a closed pipe does not discard the XML report.
+
 ## 0.2.0
 
 - `wheelguard --version` prints `wheelguard 0.2.0`.

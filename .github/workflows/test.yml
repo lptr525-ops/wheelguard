@@ -13,7 +13,7 @@
   },
   "jobs": {
     "offline": {
-      "runs-on": "ubuntu-latest",
+      "runs-on": "${{ matrix.os }}",
       "timeout-minutes": 10,
       "strategy": {
         "fail-fast": false,
@@ -25,6 +25,19 @@
             "3.13",
             "3.14",
             "3.15"
+          ],
+          "os": [
+            "ubuntu-latest"
+          ],
+          "include": [
+            {
+              "os": "macos-15",
+              "python": "3.11"
+            },
+            {
+              "os": "macos-15",
+              "python": "3.14"
+            }
           ]
         }
       },
@@ -48,6 +61,12 @@
         },
         {
           "run": "python -I -m unittest discover -v"
+        },
+        {
+          "name": "Test a local wheelhouse with networking disabled",
+          "if": "runner.os == 'Linux' && matrix.python == '3.11'",
+          "shell": "bash",
+          "run": "docker run --rm --network none --read-only --tmpfs /tmp:exec --user 65534:65534 -v \"$GITHUB_WORKSPACE:/src:ro\" -w /src python:3.11-slim python -I -B -m unittest discover -p test_wheelguard.py -v"
         },
         {
           "run": "python -m pip wheel --no-deps --wheel-dir dist ."
