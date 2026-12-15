@@ -1,1 +1,73 @@
-{"name":"Tests","on":["push","pull_request"],"permissions":{"contents":"read"},"jobs":{"offline":{"runs-on":"ubuntu-latest","timeout-minutes":10,"strategy":{"fail-fast":false,"matrix":{"python":["3.10","3.11","3.12","3.13","3.14","3.15"]}},"steps":[{"uses":"actions/checkout@v6","with":{"persist-credentials":false}},{"uses":"actions/setup-python@v6","with":{"python-version":"${{ matrix.python }}"}},{"run":"python -I test_wheelguard.py -v"},{"run":"python -m pip wheel --no-deps --wheel-dir dist ."},{"uses":"./","with":{"wheel":"dist/*.whl","imports":"wheelguard"}}]}}}
+{
+  "name": "Tests",
+  "on": {
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
+    "pull_request": {}
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "offline": {
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 10,
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "python": [
+            "3.10",
+            "3.11",
+            "3.12",
+            "3.13",
+            "3.14",
+            "3.15"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@v6",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "actions/setup-python@v6",
+          "with": {
+            "python-version": "${{ matrix.python }}"
+          }
+        },
+        {
+          "run": "python -I -m unittest discover -v"
+        },
+        {
+          "run": "python -m pip wheel --no-deps --wheel-dir dist ."
+        },
+        {
+          "name": "Smoke test installed CLI",
+          "shell": "bash",
+          "run": "env_dir=$(mktemp -d \"$RUNNER_TEMP/wheelguard.XXXXXX\")\npython -I -m venv \"$env_dir\"\n\"$env_dir/bin/python\" -I -m pip install --no-index --no-deps dist/*.whl\ncd \"$RUNNER_TEMP\"\nunset PYTHONPATH\n\"$env_dir/bin/wheelguard\" --help"
+        },
+        {
+          "uses": "./",
+          "with": {
+            "wheel": "dist/*.whl",
+            "imports": "wheelguard"
+          }
+        },
+        {
+          "name": "Verify action report",
+          "shell": "python",
+          "env": {
+            "EXPECTED_PYTHON": "${{ matrix.python }}"
+          },
+          "run": "import json, os, platform\nfrom pathlib import Path\n\nreport = json.loads(Path('wheelguard.json').read_text(encoding='utf-8'))\nexpected = dict(planned=1, completed=1, passed=1, failed=0, remaining=0, interrupted=False)\nif any(report['summary'][key] != value for key, value in expected.items()):\n    raise SystemExit(f\"Unexpected summary: {report['summary']}\")\nrow, = report['results']\nif (row['case'], row['status'], row['stage']) != ('baseline', 'pass', 'complete'):\n    raise SystemExit(f'Unexpected baseline: {row}')\ncheck, = row['import_checks']\nif check['module'] != 'wheelguard':\n    raise SystemExit(f'Unexpected import: {check}')\nwheel, = Path('dist').glob('wheelguard-*.whl')\nif row['installed']['wheelguard'] != wheel.name.split('-')[1]:\n    raise SystemExit(f\"Unexpected inventory: {row['installed']}\")\nversion = row['python_version']\nif version != platform.python_version() or not version.startswith(os.environ['EXPECTED_PYTHON'] + '.'):\n    raise SystemExit(f'Unexpected Python: {version}')"
+        }
+      ]
+    }
+  }
+}
