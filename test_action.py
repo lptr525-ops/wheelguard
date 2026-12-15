@@ -125,6 +125,45 @@ class ActionTests(unittest.TestCase):
         self.assertEqual([s for s in self.args if s.startswith('--python=')],
                          ['--python=py one', '--python=/path/to/py2'])
 
+    def test_duplicate_interpreters_match_cli_matrix(self):
+        self.invoke(1, real=True, pythons='missing-wg\n missing-wg ', **{'no-index': 'true'})
+        self.assertEqual(self.outputs['status'], 'fail')
+        self.assertEqual(self.outputs['total'], '1')
+        self.assertEqual(json.loads(self.report.read_text())['summary']['failed'], 1)
+        self.invoke(pythons=f'./missing-wg\n{self.root / "missing-wg"}')
+        self.assertEqual(self.outputs['status'], 'pass')
+        self.assertEqual(self.outputs['total'], '1')
+
+    def test_interrupted_report_counts_only_completed_rows(self):
+        payload = json.dumps({'results': [{'status': 'pass'}],
+                              'summary': dict(interrupted=True, planned=2, completed=1,
+                                              remaining=1, passed=1, failed=0)})
+        self.invoke(130, code=130, cases='a=\nb=', payload=payload)
+        self.assertEqual(self.outputs, {'status': 'fail', 'report': str(self.report),
+                                        'total': '1', 'passed': '1', 'failed': '0', 'exit-code': '130'})
+        self.assertEqual(self.report.read_text(), payload)
+        self.assertIn('1 unfinished', self.summary.read_text())
+
+    def test_inconsistent_interruption_cannot_replace_report(self):
+        self.report.write_text('old')
+        summary = dict(interrupted=True, planned=2, completed=1, remaining=1, passed=1, failed=0)
+        for code, changes in [(130, {'remaining': 0}), (130, {'interrupted': False}),
+                              (130, {'passed': 0}), (0, {}), (0, {'planned': 1, 'remaining': 0})]:
+            payload = json.dumps({'results': [{'status': 'pass'}], 'summary': summary | changes})
+            self.invoke(code or 1, code=code, cases='a=' if 'planned' in changes else 'a=\nb=',
+                        payload=payload)
+            self.assertEqual(self.outputs['status'], 'error')
+            self.assertEqual(self.report.read_text(), 'old')
+
+    def test_complete_rows_cannot_hide_inconsistent_summary(self):
+        self.report.write_text('old')
+        for stats in [{'interrupted': 1}, {'interrupted': False, 'remaining': 1}, {'failed': 1}]:
+            payload = json.dumps({'results': [{'status': 'pass'}], 'summary': stats})
+            self.invoke(1, payload=payload)
+            self.assertEqual(self.outputs['status'], 'error')
+            self.assertEqual(self.outputs['report'], '')
+            self.assertEqual(self.report.read_text(), 'old')
+
     def test_timeout(self):
         self.invoke(timeout=' 0.75 ')
         self.assertIn('--timeout=0.75', self.args)
