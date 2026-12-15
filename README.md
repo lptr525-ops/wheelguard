@@ -102,10 +102,10 @@ Run the two checks separately. Each should exit `1` with a passing control and a
 
 ## GitHub Actions
 
-After setting up Python and building exactly one trusted wheel in `dist/`, add this step. Replace `example` with the import name. This illustrative step pins the pre-0.2 Action. Its reports lack the new identity fields.
+After setting up Python and building exactly one trusted wheel in `dist/`, add this step. Replace `example` with the import name. The example pins the 0.4 Action implementation. See the [consumer recipes](RECIPES.md).
 
 ```yaml
-- uses: lptr525-ops/wheelguard@1bf4beaf28b47dee351cd1d934f408b07d6f500d
+- uses: lptr525-ops/wheelguard@5ce61d4bd437764932802aaf686e68919fcc0f91
   with:
     wheel: dist/*.whl
     imports: example

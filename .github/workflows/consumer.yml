@@ -1,0 +1,117 @@
+name: Consumer
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      trial:
+        description: Release gate (broken intentionally fails); all runs contract tests
+        type: choice
+        required: true
+        default: all
+        options: [all, good, broken, repaired]
+      share:
+        description: Upload fresh JSON reports
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 -I scripts/consumer_fixture.py bundle
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: wheels
+          path: bundle/
+          if-no-files-found: error
+
+  caller:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: ${{ fromJSON((inputs.trial && inputs.trial != 'all') && format('["{0}"]', inputs.trial) || '["good","broken","repaired","zero","multiple"]') }}
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: wheels
+          path: bundle
+      - name: Select the caller's wheel argument
+        id: select
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          case "$TRIAL" in
+            good)     path='candidate [good]/consumerdemo-1.1-py3-none-any.whl' ;;
+            broken)   path='candidate [broken]/consumerdemo-1.2-py3-none-any.whl' ;;
+            repaired) path='candidate [repaired]/consumerdemo-1.3-py3-none-any.whl' ;;
+            zero)     path='**/absent-*.whl' ;;
+            multiple) path='**/consumerdemo-*.whl' ;;
+            *) exit 2 ;;
+          esac
+          printf 'wheel=bundle/%s\n' "$path" >> "$GITHUB_OUTPUT"
+      - name: Test the downloaded wheel
+        id: check
+        continue-on-error: ${{ (!inputs.trial || inputs.trial == 'all') && matrix.trial != 'good' && matrix.trial != 'repaired' }}
+        uses: lptr525-ops/wheelguard@5ce61d4bd437764932802aaf686e68919fcc0f91
+        with:
+          wheel: ${{ steps.select.outputs.wheel }}
+          imports: consumerdemo
+          require-owned: true
+          no-index: true
+          find-links: bundle/local wheels
+          report: consumer report.json
+      - name: Assert caller outcome and fresh evidence
+        if: always()
+        shell: python
+        env:
+          TRIAL: ${{ matrix.trial }}
+          OUTCOME: ${{ steps.check.outcome }}
+          RESULT: ${{ toJSON(steps.check.outputs) }}
+        run: |
+          import json, os
+          from pathlib import Path
+
+          trial = os.environ['TRIAL']
+          result = json.loads(os.environ['RESULT'])
+          print(trial, os.environ['OUTCOME'], result)
+          if trial in ('zero', 'multiple'):
+              assert os.environ['OUTCOME'] == 'failure'
+              assert (result['status'], result['exit-code']) == ('error', '2')
+              assert not any(result[k] for k in ('report', 'total', 'passed', 'failed'))
+          else:
+              broken = trial == 'broken'
+              assert os.environ['OUTCOME'] == ('failure' if broken else 'success')
+              assert result['exit-code'] == ('1' if broken else '0')
+              assert result['status'] == ('fail' if broken else 'pass')
+              assert (result['total'], result['passed'], result['failed']) == (
+                  ('1', '0', '1') if broken else ('1', '1', '0'))
+              report = Path(result['report'])
+              assert report == Path.cwd() / 'consumer report.json'
+              row, = json.loads(report.read_text())['results']
+              assert row['status'] == result['status'] and row['case'] == 'baseline'
+              if broken:
+                  assert row['stage'] == 'import'
+                  assert "ModuleNotFoundError: No module named 'consumerdemo.missing'" in row['details']
+              else:
+                  assert row['stage'] == 'complete'
+                  assert row['import_checks'][0]['distribution'] == 'consumerdemo'
+      - name: Share only the newly published report
+        if: always() && inputs.share && steps.check.outputs.report != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: report-${{ matrix.trial }}
+          path: ${{ steps.check.outputs.report }}
+          if-no-files-found: error

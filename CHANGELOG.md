@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- The composite Action verifies the exact interpreter and case set before it reports success. Duplicate rows cannot stand in for missing results.
+- Set `require-owned: true` to verify that the wheel supplies the requested imports. The default remains `false`.
+- A separate consumer workflow exercises the pinned Action on downloaded fixtures. See [recipes](RECIPES.md).
+
 ## 0.3.0
 
 - Preserve the primary failure if temporary environment cleanup fails, and record a separate `cleanup_error`.
